@@ -1,0 +1,32 @@
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Raw ETL caches and temporary exports
+/tmp/
+raw_cache/
+*.gpkg
+*.shp
+*.dbf
+*.shx
+*.prj
+*.cpg
+*.zip
+*.xlsx
+
+# Keep compiled pilot GeoParquet 1.1 artifacts tracked!
+!data/pilot/*.parquet
+!data/pilot/manifest.json
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
+site/

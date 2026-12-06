@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Atlas Risco BR — Explorador Territorial de Risco Climático e Desastres</title>
+  <meta name="description" content="Motor local-first brasileiro de riscos climáticos e geohidrológicos: áreas R3/R4, BATER, manchas de barragens, Censo 2022, escolas/UBS e chuva em tempo real." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <link href="/static/styles.css" rel="stylesheet" />
+</head>
+<body>
+  <header class="topbar" role="banner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">AR</div>
+      <div>
+        <h1 class="brand-title">Atlas Risco BR</h1>
+        <p class="brand-sub" id="snapshot-label">GeoParquet 1.1 + DuckDB · Carregando...</p>
+      </div>
+    </div>
+
+    <nav class="city-switcher" id="city-switcher" aria-label="Municípios piloto"></nav>
+
+    <form class="search-form" id="search-form" role="search">
+      <label class="sr-only" for="search-input">Buscar CEP ou coordenadas</label>
+      <input
+        id="search-input"
+        type="text"
+        placeholder="CEP (ex: 25685-000) ou lat, lon"
+        autocomplete="off"
+      />
+      <button id="search-btn" type="submit">Verificar</button>
+    </form>
+  </header>
+
+  <main class="workspace">
+    <section class="map-stage" aria-label="Mapa interativo de risco">
+      <div id="map" class="map-canvas"></div>
+
+      <div class="map-overlay-top" id="layer-controls">
+        <label class="layer-chip">
+          <input type="checkbox" id="layer-hazards" checked />
+          <span>Setores &amp; Suscetibilidade</span>
+        </label>
+        <label class="layer-chip">
+          <input type="checkbox" id="layer-dams" checked />
+          <span>Barragens (SNISB/ANM)</span>
+        </label>
+        <label class="layer-chip">
+          <input type="checkbox" id="layer-facilities" checked />
+          <span>Escolas &amp; Saúde</span>
+        </label>
+        <label class="layer-chip">
+          <input type="checkbox" id="layer-gauges" checked />
+          <span>Pluviômetros 24h</span>
+        </label>
+        <label class="layer-chip">
+          <input type="checkbox" id="layer-inmet" checked />
+          <span>Avisos INMET</span>
+        </label>
+      </div>
+
+      <div class="map-overlay-bottom">
+        <div class="rain-sim-card" id="rain-sim-panel">
+          <div class="rain-sim-header">
+            <label for="rain-sim-slider">Gatilho Pluviométrico (24h)</label>
+            <span class="sim-badge" id="sim-badge">TEMPO REAL</span>
+          </div>
+          <div class="rain-sim-controls">
+            <input
+              id="rain-sim-slider"
+              type="range"
+              min="0"
+              max="150"
+              step="5"
+              value="0"
+            />
+            <span class="mono-val" id="rain-sim-value">Live</span>
+            <button type="button" id="rain-sim-reset" class="btn-ghost" hidden>Live</button>
+          </div>
+          <p class="rain-sim-note">
+            Arraste para simular acumulado de chuva em encostas/planícies. Subsidência (Maceió) e ZAS de barragens permanecem estruturais.
+          </p>
+        </div>
+
+        <div class="legend-card" aria-label="Legenda cartográfica">
+          <div class="legend-row"><span class="swatch swatch-alert"></span> Alerta Oficial (CEMADEN / INMET)</div>
+          <div class="legend-row"><span class="swatch swatch-watch"></span> Atenção Pluviométrica (Chuva ≥ limiar)</div>
+          <div class="legend-row"><span class="swatch swatch-landslide"></span> Deslizamento / Corrida (R3/R4/BATER)</div>
+          <div class="legend-row"><span class="swatch swatch-flood"></span> Inundação / Enxurrada / Corredor ANA</div>
+          <div class="legend-row"><span class="swatch swatch-subsidence"></span> Subsidência / Colapso (Maceió)</div>
+          <div class="legend-row"><span class="swatch swatch-dam"></span> Mancha de Barragem ZAS/ZSS (ANM)</div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="inspector-panel" id="inspector-panel" aria-label="Painel analítico municipal e pontual">
+      <div id="inspector-content" class="inspector-scroll">
+        <p class="muted">Carregando dados geoespaciais...</p>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="safety-footer" id="safety-footer" role="contentinfo">
+    <strong>AVISO DE SEGURANÇA DE VIDA:</strong>
+    Ferramenta informativa não-oficial. A ausência de polígono mapeado NÃO garante ausência de risco.
+    Em emergência ligue:
+    <span class="emg-pill">Defesa Civil 199</span>
+    <span class="emg-pill">Bombeiros 193</span>
+    <span class="emg-pill">SAMU 192</span>
+    <span class="emg-tag">Defesa Civil Alerta (Cell Broadcast)</span>
+  </footer>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

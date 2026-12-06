@@ -1,0 +1,31 @@
+name: Scheduled ETL Snapshot (6-City Pilot)
+
+on:
+  schedule:
+    - cron: "17 4 * * 1" # Weekly Mondays 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-geoparquet-snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install ETL dependencies
+        run: uv sync --extra etl --extra dev
+      - name: Compile GeoParquet 1.1 Pilot Pack
+        run: uv run python -m atlas_risco.etl.build_pilot --out-dir data/pilot
+      - name: Verify compiled pack against offline test suite
+        env:
+          ATLAS_RISCO_OFFLINE: "1"
+        run: uv run pytest -q
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pilot-geoparquet-pack
+          path: data/pilot/

@@ -1,0 +1,82 @@
+[build-system]
+requires = ["hatchling>=1.26.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "atlas-risco-br"
+version = "0.1.0"
+description = "Open-source, local-first Brazilian Climate & Disaster Risk Engine (GeoParquet 1.1 / DuckDB + Python SDK + CLI + MCP v2 + Live Rain Map)"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+authors = [
+  { name = "Tiago", email = "vstiago@users.noreply.github.com" },
+]
+keywords = [
+  "brazil",
+  "disaster-risk",
+  "climate",
+  "geoparquet",
+  "duckdb",
+  "mcp",
+  "cemaden",
+  "inmet",
+  "sgb",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Scientific/Engineering :: GIS",
+]
+dependencies = [
+  "duckdb>=2.0.1",
+  "pydantic>=2.12.0",
+  "mcp>=2.3.0,<3.0.0",
+  "click>=8.1.0",
+]
+
+[project.optional-dependencies]
+geocode = [
+  "geocodebr>=0.2.0",
+]
+etl = [
+  "openpyxl>=3.1.0",
+  "h3>=4.0.0",
+  "pyarrow>=20.0.0",
+]
+dev = [
+  "pytest>=8.0.0",
+  "pytest-asyncio>=0.24.0",
+  "ruff>=0.8.0",
+  "httpx>=0.27.0",
+]
+
+[project.scripts]
+risco = "atlas_risco.cli:main"
+atlas-risco-mcp = "atlas_risco.mcp_server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/atlas_risco"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/atlas_risco/certs" = "atlas_risco/certs"
+"src/atlas_risco/web/static" = "atlas_risco/web/static"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 105
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+asyncio_mode = "auto"

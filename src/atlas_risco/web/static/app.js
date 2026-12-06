@@ -1,0 +1,858 @@
+/* Dual-mode MapLibre GL JS client for Atlas Risco BR (live /api/* OR static ./data/*) */
+
+const PLUVIAL_HAZARDS = new Set(["flood", "flash_flood", "landslide", "debris_flow"]);
+const NON_PLUVIAL_HAZARDS = new Set(["dam_breach_zas", "erosion_subsidence"]);
+const RAIN_THRESHOLDS = {
+  landslide: { mm24: 30, mm72: 80 },
+  debris_flow: { mm24: 30, mm72: 80 },
+  flood: { mm24: 50, mm3: 20 },
+  flash_flood: { mm24: 50, mm3: 20 },
+};
+
+const FALLBACK_RASTER_STYLE = {
+  version: 8,
+  sources: {
+    osm: {
+      type: "raster",
+      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+      tileSize: 256,
+      attribution: "© OpenStreetMap contributors",
+    },
+  },
+  layers: [{ id: "osm-base", type: "raster", source: "osm" }],
+};
+
+const state = {
+  isStaticMode: false,
+  bootstrap: null,
+  currentCodeMuni: null,
+  cityBundle: null,
+  liveBundle: null,
+  simRainMm: null,
+  selectedPointReport: null,
+  map: null,
+  mapReady: false,
+  fallbackApplied: false,
+  selectReqId: 0,
+  searchMarker: null,
+};
+
+function fmtNum(n) {
+  return typeof n === "number" ? n.toLocaleString("pt-BR") : "—";
+}
+
+function escapeHtml(s) {
+  return String(s ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function classifyDynamicState(hazardCategory, liveBundle, simRainMm) {
+  const alerts = liveBundle?.alerts?.active_alerts || [];
+  for (const al of alerts) {
+    if (al.agency === "CEMADEN") {
+      const ev = (al.event_type || "").toLowerCase();
+      if ((hazardCategory === "landslide" || hazardCategory === "debris_flow") && (ev.includes("massa") || ev.includes("desliz"))) {
+        return { state: "official_alert_active", reason: `Alerta CEMADEN: ${al.headline}` };
+      }
+      if ((hazardCategory === "flood" || hazardCategory === "flash_flood") && ev.includes("hidrol")) {
+        return { state: "official_alert_active", reason: `Alerta CEMADEN: ${al.headline}` };
+      }
+    }
+    if (al.agency === "INMET" && (al.severity === "high" || al.severity === "extreme")) {
+      if (!NON_PLUVIAL_HAZARDS.has(hazardCategory)) {
+        return { state: "official_alert_active", reason: `Aviso INMET (${al.severity}): ${al.headline}` };
+      }
+    }
+  }
+
+  if (NON_PLUVIAL_HAZARDS.has(hazardCategory)) {
+    return {
+      state: "baseline_structural",
+      reason: "Risco estrutural não-pluviométrico (não acionado por chuva).",
+    };
+  }
+
+  const th = RAIN_THRESHOLDS[hazardCategory];
+  if (!th) return { state: "baseline_structural", reason: null };
+
+  const rain = liveBundle?.alerts?.rain_conditions;
+  const mm24 = simRainMm !== null ? simRainMm : (rain?.effective_24h_mm ?? 0);
+  const mm72 = simRainMm !== null ? Math.max(simRainMm, rain?.effective_72h_mm ?? 0) : (rain?.effective_72h_mm ?? 0);
+  const mm3 = simRainMm !== null ? simRainMm * 0.35 : (rain?.effective_3h_mm ?? 0);
+
+  if (th.mm24 && mm24 >= th.mm24) {
+    return {
+      state: "pluviometric_watch",
+      reason: `${simRainMm !== null ? "Simulação" : "Chuva 24h"} ${mm24.toFixed(1)} mm ≥ ${th.mm24} mm`,
+    };
+  }
+  if (th.mm72 && mm72 >= th.mm72) {
+    return { state: "pluviometric_watch", reason: `Acumulado 72h ${mm72.toFixed(1)} mm ≥ ${th.mm72} mm` };
+  }
+  if (th.mm3 && mm3 >= th.mm3) {
+    return { state: "pluviometric_watch", reason: `Chuva 3h ${mm3.toFixed(1)} mm ≥ ${th.mm3} mm` };
+  }
+  return { state: "baseline_structural", reason: null };
+}
+
+function pointInRing(lon, lat, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], yi = ring[i][1];
+    const xj = ring[j][0], yj = ring[j][1];
+    const intersect = (yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / ((yj - yi) || 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function pointInFeature(lon, lat, geom) {
+  if (!geom) return false;
+  if (geom.type === "Polygon") {
+    return geom.coordinates.length > 0 && pointInRing(lon, lat, geom.coordinates[0]);
+  }
+  if (geom.type === "MultiPolygon") {
+    return geom.coordinates.some((poly) => poly.length > 0 && pointInRing(lon, lat, poly[0]));
+  }
+  return false;
+}
+
+function enrichHazardGeoJSON(rawFc) {
+  const feats = (rawFc?.features || []).map((f) => {
+    const props = { ...f.properties };
+    const dyn = classifyDynamicState(props.hazard_category, state.liveBundle, state.simRainMm);
+    props.dynamic_state = dyn.state;
+    props.activation_reason = dyn.reason;
+    return { ...f, properties: props };
+  });
+  return { type: "FeatureCollection", features: feats };
+}
+
+async function detectBootstrap() {
+  try {
+    const resp = await fetch("/api/bootstrap", { cache: "no-store" });
+    if (resp.ok) {
+      state.isStaticMode = false;
+      return await resp.json();
+    }
+  } catch (_) {
+    // Fall back to pre-exported static JSON bundle
+  }
+  state.isStaticMode = true;
+  const sResp = await fetch("./data/bootstrap.json", { cache: "no-store" });
+  if (!sResp.ok) throw new Error(`HTTP ${sResp.status} carregando ./data/bootstrap.json`);
+  return await sResp.json();
+}
+
+async function fetchModeJson(apiUrl, staticUrl) {
+  const url = state.isStaticMode ? staticUrl : apiUrl;
+  const resp = await fetch(url, { cache: "no-store" });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status} carregando ${url}`);
+  return await resp.json();
+}
+
+function renderCitySwitcher() {
+  const container = document.getElementById("city-switcher");
+  if (!container || !state.bootstrap?.cities) return;
+  if (container.children.length === 0) {
+    for (const c of state.bootstrap.cities) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = `city-btn-${c.code_muni}`;
+      btn.className = "city-pill";
+      btn.dataset.codeMuni = String(c.code_muni);
+      btn.textContent = `${c.name_muni}/${c.uf}`;
+      btn.addEventListener("click", () => selectCity(c.code_muni));
+      container.appendChild(btn);
+    }
+  }
+  for (const btn of container.children) {
+    const isActive = Number(btn.dataset.codeMuni) === state.currentCodeMuni;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+  }
+}
+
+function updateMapSources() {
+  if (!state.mapReady || !state.cityBundle) return;
+  const m = state.map;
+
+  const hazData = enrichHazardGeoJSON(state.cityBundle.hazards_geojson);
+  m.getSource("hazards")?.setData(hazData);
+  m.getSource("facilities")?.setData(state.cityBundle.facilities_geojson);
+  m.getSource("dams")?.setData(state.cityBundle.dams_geojson);
+  m.getSource("gauges")?.setData(
+    state.liveBundle?.gauges_geojson || { type: "FeatureCollection", features: [] }
+  );
+  m.getSource("inmet")?.setData(
+    state.liveBundle?.inmet_geojson || { type: "FeatureCollection", features: [] }
+  );
+}
+
+function syncLayerVisibility() {
+  if (!state.mapReady) return;
+  const m = state.map;
+  const toggleMap = {
+    "layer-hazards": ["hazards-fill", "hazards-outline"],
+    "layer-dams": ["dams-circle"],
+    "layer-facilities": ["facilities-circle"],
+    "layer-gauges": ["gauges-circle", "gauges-label"],
+    "layer-inmet": ["inmet-fill", "inmet-outline"],
+  };
+  for (const [checkboxId, layerIds] of Object.entries(toggleMap)) {
+    const checked = document.getElementById(checkboxId)?.checked ?? true;
+    const vis = checked ? "visible" : "none";
+    for (const lid of layerIds) {
+      if (m.getLayer(lid)) m.setLayoutProperty(lid, "visibility", vis);
+    }
+  }
+}
+
+function renderInspector() {
+  const el = document.getElementById("inspector-content");
+  if (!state.cityBundle) return;
+
+  const prof = state.cityBundle.profile;
+  const exp = state.cityBundle.exposure;
+  const hist = state.cityBundle.history;
+  const live = state.liveBundle?.alerts;
+  const rain = live?.rain_conditions;
+  const alerts = live?.active_alerts || [];
+
+  const eff24Display =
+    state.simRainMm !== null
+      ? `${state.simRainMm} mm (Simulado)`
+      : `${rain?.effective_24h_mm ?? 0} mm`;
+
+  const simActive = state.simRainMm !== null;
+  const alertSectionCls = alerts.length > 0 ? "panel-section highlight-danger" : simActive && state.simRainMm >= 30 ? "panel-section highlight-warn" : "panel-section";
+
+  let html = "";
+
+  // 1. Selected Point / CEP card if present
+  if (state.selectedPointReport) {
+    const rep = state.selectedPointReport;
+    const hits = rep.structural_hazards || [];
+    const inside = hits.filter((h) => h.match_relation === "inside_polygon");
+    const cls = rep.in_mapped_high_risk_area ? "panel-section highlight-danger" : hits.length ? "panel-section highlight-warn" : "panel-section";
+    html += `
+      <section class="${cls}" id="point-report-card">
+        <div class="section-title">
+          <span>Consulta Local (${escapeHtml(rep.resolved_location.precision)})</span>
+          <button type="button" class="btn-ghost" id="clear-point-btn">Limpar</button>
+        </div>
+        <p style="margin:0 0 6px;font-size:0.82rem;">
+          <strong>${escapeHtml(rep.resolved_location.name_muni)}/${escapeHtml(rep.resolved_location.uf)}</strong>
+          · <span style="font-family:var(--mono)">${rep.resolved_location.lat.toFixed(5)}, ${rep.resolved_location.lon.toFixed(5)}</span>
+        </p>
+        <p style="margin:0 0 8px;font-size:0.8rem;">
+          Área mapeada de alto risco:
+          <span class="status-badge ${rep.in_mapped_high_risk_area ? "danger" : "ok"}">
+            ${rep.in_mapped_high_risk_area ? `SIM (${escapeHtml(rep.highest_structural_risk)})` : "NÃO (fora de polígono R3/R4)"}
+          </span>
+        </p>
+        ${
+          hits.length
+            ? `<ul class="item-list">${hits
+                .slice(0, 6)
+                .map(
+                  (h) => `
+                  <li class="item-row">
+                    <strong>[${escapeHtml(h.risk_tier)}] ${escapeHtml(h.hazard_category)}</strong>
+                    (${h.match_relation === "inside_polygon" ? "dentro do polígono" : `${h.distance_m} m`})<br/>
+                    ${escapeHtml(h.sector_locality || h.polygon_id)}<br/>
+                    <span class="status-badge ${h.dynamic_state === "official_alert_active" ? "danger" : h.dynamic_state === "pluviometric_watch" ? "warn" : ""}">
+                      ${escapeHtml(h.dynamic_state)}
+                    </span>
+                    ${h.censo2022_est_pop_exposed ? ` · Censo 2022 est.: ${fmtNum(h.censo2022_est_pop_exposed)} hab.` : ""}
+                  </li>`
+                )
+                .join("")}</ul>`
+            : `<p class="caveat-box">Nenhum polígono estrutural encontrado no raio consultado.</p>`
+        }
+        <p class="caveat-box">${escapeHtml(rep.coverage_caveat)}</p>
+      </section>
+    `;
+  }
+
+  // 2. Live Rain & Alerts Card
+  html += `
+    <section class="${alertSectionCls}">
+      <div class="section-title">
+        <span>Chuva &amp; Alertas (${escapeHtml(prof.name_muni)}/${escapeHtml(prof.uf)})</span>
+        <span class="status-badge ${alerts.length ? "danger" : "ok"}">
+          ${alerts.length ? `${alerts.length} alerta(s) ativo(s)` : "Sem alerta ativo"}
+        </span>
+      </div>
+      <div class="stat-grid">
+        <div class="stat-cell">
+          <span class="stat-label">CEMADEN Máx. 24h</span>
+          <span class="stat-value">${rain?.cemaden_max_24h_mm !== null && rain?.cemaden_max_24h_mm !== undefined ? `${rain.cemaden_max_24h_mm} mm` : "N/D"}</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Gatilho Efetivo 24h</span>
+          <span class="stat-value">${escapeHtml(eff24Display)}</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Open-Meteo 72h Ant.</span>
+          <span class="stat-value">${rain?.open_meteo_past_72h_mm ?? "N/D"} mm</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Open-Meteo Próx. 24h</span>
+          <span class="stat-value">${rain?.open_meteo_next_24h_mm ?? "N/D"} mm</span>
+        </div>
+      </div>
+      ${
+        alerts.length
+          ? `<ul class="item-list" style="margin-top:8px;">${alerts
+              .map(
+                (a) => `<li class="item-row"><strong>[${escapeHtml(a.agency)} · ${escapeHtml(a.severity)}]</strong> ${escapeHtml(a.headline)}</li>`
+              )
+              .join("")}</ul>`
+          : `<p class="caveat-box">Pluviômetros CEMADEN: ${rain?.cemaden_station_count ?? 0} | Focos INPE 24h: ${live?.inpe_fire_hotspots_24h ?? 0}${rain?.cemaden_is_stale ? " · AVISO: feed CEMADEN desatualizado (>6h)" : ""}</p>`
+      }
+    </section>
+  `;
+
+  // 3. Censo 2022 & Critical Facilities Exposure
+  const insideFacs = exp.facilities_inside_risk_areas || [];
+  const bufFacs = exp.facilities_within_250m_buffer || [];
+  html += `
+    <section class="panel-section">
+      <div class="section-title">
+        <span>Exposição Censo 2022 &amp; Infraestrutura</span>
+        <span class="status-badge">${fmtNum(prof.hazard_polygon_count)} polígonos</span>
+      </div>
+      <div class="stat-grid">
+        <div class="stat-cell">
+          <span class="stat-label">Pop. Total (Censo 2022)</span>
+          <span class="stat-value">${fmtNum(exp.censo_2022_total_population)}</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Pop. em Alto Risco (R3/R4/ZAS)</span>
+          <span class="stat-value">${fmtNum(exp.estimated_population_in_high_risk_polygons)}</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Escolas / Saúde Dentro</span>
+          <span class="stat-value">${fmtNum(insideFacs.length)}</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-label">Barragens (≤ 25 km)</span>
+          <span class="stat-value">${fmtNum(prof.dams_registered_in_muni_or_25km)}</span>
+        </div>
+      </div>
+      ${
+        insideFacs.length || bufFacs.length
+          ? `<ul class="item-list" style="margin-top:8px;">
+              ${insideFacs
+                .slice(0, 8)
+                .map(
+                  (f) => `<li class="item-row clickable" data-fly-lon="${f.lon}" data-fly-lat="${f.lat}">
+                    <strong>[${escapeHtml(f.facility_type)}]</strong> ${escapeHtml(f.name)}
+                    <span class="status-badge danger">${escapeHtml(f.highest_risk_tier)}</span>
+                  </li>`
+                )
+                .join("")}
+              ${bufFacs
+                .slice(0, 4)
+                .map(
+                  (f) => `<li class="item-row clickable" data-fly-lon="${f.lon}" data-fly-lat="${f.lat}">
+                    <strong>[${escapeHtml(f.facility_type)}]</strong> ${escapeHtml(f.name)}
+                    <span class="status-badge warn">${f.distance_to_nearest_r3_r4_m} m</span>
+                  </li>`
+                )
+                .join("")}
+            </ul>`
+          : `<p class="caveat-box">Nenhuma escola ou UBS/hospital dentro de setor R3/R4 neste município.</p>`
+      }
+      <p class="caveat-box">${escapeHtml(prof.coverage_caveat)}</p>
+    </section>
+  `;
+
+  // 4. S2iD Disaster History
+  html += `
+    <section class="panel-section">
+      <div class="section-title">
+        <span>Histórico S2iD (1991–2025)</span>
+        <span class="status-badge">${fmtNum(hist.federal_recognitions_count)} reconhecidos</span>
+      </div>
+      <ul class="item-list">
+        ${(hist.records || [])
+          .slice(0, 8)
+          .map(
+            (r) => `<li class="item-row">
+              <strong>${escapeHtml(r.event_date || String(r.year))}</strong>
+              [${escapeHtml(r.status)}] ${escapeHtml(r.tipologia)}
+              ${r.deaths || r.homeless_desabrigados ? `<br/><span class="muted">Óbitos: ${r.deaths} · Desabrigados: ${fmtNum(r.homeless_desabrigados)} · Desalojados: ${fmtNum(r.displaced_desalojados)}</span>` : ""}
+            </li>`
+          )
+          .join("")}
+      </ul>
+    </section>
+  `;
+
+  el.innerHTML = html;
+
+  document.getElementById("clear-point-btn")?.addEventListener("click", () => {
+    state.selectedPointReport = null;
+    if (state.searchMarker) {
+      state.searchMarker.remove();
+      state.searchMarker = null;
+    }
+    renderInspector();
+  });
+
+  el.querySelectorAll("[data-fly-lon]").forEach((node) => {
+    node.addEventListener("click", () => {
+      const lon = parseFloat(node.getAttribute("data-fly-lon"));
+      const lat = parseFloat(node.getAttribute("data-fly-lat"));
+      if (state.map && Number.isFinite(lon) && Number.isFinite(lat)) {
+        state.map.flyTo({ center: [lon, lat], zoom: 15 });
+      }
+    });
+  });
+}
+
+async function selectCity(codeMuni) {
+  const targetMuni = Number(codeMuni);
+  const reqId = ++state.selectReqId;
+  state.currentCodeMuni = targetMuni;
+  state.selectedPointReport = null;
+  if (state.searchMarker) {
+    state.searchMarker.remove();
+    state.searchMarker = null;
+  }
+  renderCitySwitcher();
+
+  const cityPromise = fetchModeJson(
+    `/api/city/${targetMuni}`,
+    `./data/city_${targetMuni}.json`
+  );
+  const livePromise = fetchModeJson(
+    `/api/live/${targetMuni}`,
+    `./data/live_${targetMuni}.json`
+  ).catch(() => null);
+
+  let cityBundle;
+  try {
+    cityBundle = await cityPromise;
+  } catch (err) {
+    if (reqId === state.selectReqId) {
+      showInspectorMessage(
+        `Falha ao carregar município ${targetMuni}: ${escapeHtml(err?.message || String(err))}`
+      );
+    }
+    return;
+  }
+  if (reqId !== state.selectReqId) return;
+
+  state.cityBundle = cityBundle;
+  state.liveBundle = null;
+
+  const prof = cityBundle.profile;
+  if (state.mapReady && state.map) {
+    state.map.stop();
+    state.map.jumpTo({
+      center: [prof.centroid_lon, prof.centroid_lat],
+      zoom: 11.4,
+    });
+    ensureCustomLayers(state.map);
+    updateMapSources();
+    syncLayerVisibility();
+  }
+  renderInspector();
+
+  const liveBundle = await livePromise;
+  if (reqId !== state.selectReqId || !liveBundle) return;
+  state.liveBundle = liveBundle;
+  if (state.mapReady && state.map) {
+    updateMapSources();
+    syncLayerVisibility();
+  }
+  renderInspector();
+}
+
+function inspectPointStatic(lon, lat, cepMeta = null) {
+  const hits = [];
+  for (const f of state.cityBundle?.hazards_geojson?.features || []) {
+    if (pointInFeature(lon, lat, f.geometry)) {
+      const p = f.properties;
+      const dyn = classifyDynamicState(p.hazard_category, state.liveBundle, state.simRainMm);
+      hits.push({
+        polygon_id: p.polygon_id,
+        match_relation: "inside_polygon",
+        distance_m: 0,
+        hazard_category: p.hazard_category,
+        risk_tier: p.risk_tier,
+        dynamic_state: dyn.state,
+        activation_reason: dyn.reason,
+        sector_locality: p.sector_locality,
+        censo2022_est_pop_exposed: p.censo2022_est_pop_exposed,
+      });
+    }
+  }
+  const prof = state.cityBundle.profile;
+  const inHigh = hits.some((h) => ["R4_very_high", "R3_high", "zas_self_rescue", "zss_secondary"].includes(h.risk_tier));
+  return {
+    resolved_location: {
+      lat,
+      lon,
+      precision: cepMeta ? (cepMeta.isGeneral ? "general_municipality_cep" : "cep_centroid") : "exact_coordinates",
+      code_muni: prof.code_muni,
+      name_muni: prof.name_muni,
+      uf: prof.uf,
+    },
+    in_mapped_high_risk_area: inHigh,
+    highest_structural_risk: hits[0]?.risk_tier || null,
+    coverage_caveat: cepMeta?.isGeneral
+      ? "CEP geral municipal: não permite afirmar interseção de encosta/rua."
+      : prof.coverage_caveat,
+    structural_hazards: hits,
+  };
+}
+
+function showInspectorMessage(messageHtml) {
+  const el = document.getElementById("inspector-content");
+  if (!el) return;
+  const banner = `<section class="panel-section" id="search-error-banner"><p class="caveat-box">${messageHtml}</p></section>`;
+  const existing = document.getElementById("search-error-banner");
+  if (existing) {
+    existing.outerHTML = banner;
+  } else {
+    el.insertAdjacentHTML("afterbegin", banner);
+  }
+}
+
+async function handleQueryPoint(lon, lat, cepStr = null) {
+  if (!state.isStaticMode) {
+    try {
+      const params = new URLSearchParams();
+      if (cepStr) {
+        params.set("cep", cepStr);
+      } else {
+        params.set("lat", String(lat));
+        params.set("lon", String(lon));
+      }
+      if (state.simRainMm !== null) params.set("sim_rain_mm", String(state.simRainMm));
+      const resp = await fetch(`/api/check?${params.toString()}`);
+      if (resp.ok) {
+        const report = await resp.json();
+        if (report.resolved_location.code_muni !== state.currentCodeMuni && report.resolved_location.code_muni) {
+          const isPilot = state.bootstrap.cities.some((c) => c.code_muni === report.resolved_location.code_muni);
+          if (isPilot) await selectCity(report.resolved_location.code_muni);
+        }
+        if (state.searchMarker) state.searchMarker.remove();
+        state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" })
+          .setLngLat([report.resolved_location.lon, report.resolved_location.lat])
+          .addTo(state.map);
+        state.selectedPointReport = report;
+        state.map.flyTo({ center: [report.resolved_location.lon, report.resolved_location.lat], zoom: 14.5 });
+        renderInspector();
+        return;
+      }
+      if (cepStr) {
+        showInspectorMessage(
+          "CEP não encontrado no índice local. Informe um CEP válido de 8 dígitos ou coordenadas <code>lat, lon</code>."
+        );
+        return;
+      }
+    } catch (_) {
+      if (cepStr) {
+        showInspectorMessage(
+          "Falha ao consultar CEP no servidor local. Informe coordenadas <code>lat, lon</code> ou selecione outro CEP."
+        );
+        return;
+      }
+      // Static coordinate fallback below
+    }
+  }
+
+  if (cepStr) {
+    showInspectorMessage(
+      "CEP não encontrado no índice local. Informe um CEP válido de 8 dígitos ou coordenadas <code>lat, lon</code>."
+    );
+    return;
+  }
+
+  if (state.searchMarker) state.searchMarker.remove();
+  state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" }).setLngLat([lon, lat]).addTo(state.map);
+  state.selectedPointReport = inspectPointStatic(lon, lat);
+  state.map.flyTo({ center: [lon, lat], zoom: 14.5 });
+  renderInspector();
+}
+
+async function handleSearchSubmit(ev) {
+  ev.preventDefault();
+  const q = document.getElementById("search-input").value.trim();
+  if (!q) return;
+
+  const coordMatch = q.match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/);
+  if (coordMatch) {
+    await handleQueryPoint(parseFloat(coordMatch[2]), parseFloat(coordMatch[1]));
+    return;
+  }
+
+  const cepDigits = q.replace(/\D/g, "");
+  if (cepDigits.length === 8) {
+    if (!state.isStaticMode) {
+      await handleQueryPoint(0, 0, cepDigits);
+      return;
+    }
+    // Static mode: search across loaded city's cep_index
+    const entry = state.cityBundle?.cep_index?.[cepDigits];
+    if (entry) {
+      const [lon, lat, _spr, isGeneral] = entry;
+      state.selectedPointReport = isGeneral
+        ? inspectPointStatic(lon, lat, { isGeneral: true })
+        : inspectPointStatic(lon, lat, { isGeneral: false });
+      if (state.searchMarker) state.searchMarker.remove();
+      state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" }).setLngLat([lon, lat]).addTo(state.map);
+      state.map.flyTo({ center: [lon, lat], zoom: 14.5 });
+      renderInspector();
+      return;
+    }
+  }
+  showInspectorMessage(
+    "Informe um CEP de 8 dígitos do município selecionado ou coordenadas <code>lat, lon</code> (ex.: -22.505, -43.178)."
+  );
+}
+
+function ensureCustomLayers(map) {
+  const emptyFc = { type: "FeatureCollection", features: [] };
+  for (const sid of ["hazards", "inmet", "dams", "facilities", "gauges"]) {
+    if (!map.getSource(sid)) {
+      map.addSource(sid, { type: "geojson", data: emptyFc });
+    }
+  }
+
+  if (!map.getLayer("inmet-fill")) {
+    map.addLayer({
+      id: "inmet-fill",
+      type: "fill",
+      source: "inmet",
+      paint: { "fill-color": "#eab308", "fill-opacity": 0.14 },
+    });
+  }
+  if (!map.getLayer("inmet-outline")) {
+    map.addLayer({
+      id: "inmet-outline",
+      type: "line",
+      source: "inmet",
+      paint: { "line-color": "#ca8a04", "line-width": 2, "line-dasharray": [3, 2] },
+    });
+  }
+  if (!map.getLayer("hazards-fill")) {
+    map.addLayer({
+      id: "hazards-fill",
+      type: "fill",
+      source: "hazards",
+      paint: {
+        "fill-color": [
+          "case",
+          ["==", ["get", "dynamic_state"], "official_alert_active"], "#dc2626",
+          ["==", ["get", "dynamic_state"], "pluviometric_watch"], "#f59e0b",
+          ["==", ["get", "hazard_category"], "dam_breach_zas"], "#991b1b",
+          ["==", ["get", "hazard_category"], "erosion_subsidence"], "#b45309",
+          ["in", ["get", "hazard_category"], ["literal", ["flood", "flash_flood"]]], "#0369a1",
+          "#c2410c",
+        ],
+        "fill-opacity": [
+          "case",
+          ["==", ["get", "dynamic_state"], "official_alert_active"], 0.62,
+          ["==", ["get", "dynamic_state"], "pluviometric_watch"], 0.56,
+          ["in", ["get", "risk_tier"], ["literal", ["R4_very_high", "zas_self_rescue"]]], 0.48,
+          0.32,
+        ],
+      },
+    });
+  }
+  if (!map.getLayer("hazards-outline")) {
+    map.addLayer({
+      id: "hazards-outline",
+      type: "line",
+      source: "hazards",
+      paint: {
+        "line-color": [
+          "case",
+          ["==", ["get", "dynamic_state"], "official_alert_active"], "#7f1d1d",
+          ["==", ["get", "dynamic_state"], "pluviometric_watch"], "#b45309",
+          ["==", ["get", "hazard_category"], "dam_breach_zas"], "#7f1d1d",
+          ["==", ["get", "hazard_category"], "erosion_subsidence"], "#78350f",
+          ["in", ["get", "hazard_category"], ["literal", ["flood", "flash_flood"]]], "#075985",
+          "#9a3412",
+        ],
+        "line-width": [
+          "case",
+          ["==", ["get", "dynamic_state"], "official_alert_active"], 2.4,
+          ["==", ["get", "dynamic_state"], "pluviometric_watch"], 2.0,
+          1.1,
+        ],
+      },
+    });
+  }
+  if (!map.getLayer("dams-circle")) {
+    map.addLayer({
+      id: "dams-circle",
+      type: "circle",
+      source: "dams",
+      paint: {
+        "circle-radius": 6,
+        "circle-color": "#7f1d1d",
+        "circle-stroke-width": 1.5,
+        "circle-stroke-color": "#ffffff",
+      },
+    });
+  }
+  if (!map.getLayer("facilities-circle")) {
+    map.addLayer({
+      id: "facilities-circle",
+      type: "circle",
+      source: "facilities",
+      paint: {
+        "circle-radius": 5.5,
+        "circle-color": [
+          "match",
+          ["get", "facility_type"],
+          "hospital_upa", "#be123c",
+          "ubs_health_clinic", "#0d9488",
+          "#1d4ed8",
+        ],
+        "circle-stroke-width": 1.4,
+        "circle-stroke-color": "#ffffff",
+      },
+    });
+  }
+  if (!map.getLayer("gauges-circle")) {
+    map.addLayer({
+      id: "gauges-circle",
+      type: "circle",
+      source: "gauges",
+      paint: {
+        "circle-radius": 5,
+        "circle-color": "#0284c7",
+        "circle-stroke-width": 1.5,
+        "circle-stroke-color": "#ffffff",
+      },
+    });
+  }
+  if (!map.getLayer("gauges-label")) {
+    map.addLayer({
+      id: "gauges-label",
+      type: "symbol",
+      source: "gauges",
+      layout: {
+        "text-field": ["concat", ["to-string", ["coalesce", ["get", "acumulado_24h_mm"], 0]], " mm"],
+        "text-size": 11,
+        "text-offset": [0, 1.3],
+      },
+      paint: {
+        "text-color": "#0c4a6e",
+        "text-halo-color": "#ffffff",
+        "text-halo-width": 1.5,
+      },
+    });
+  }
+}
+
+function initMap() {
+  const map = new maplibregl.Map({
+    container: "map",
+    style: "https://tiles.openfreemap.org/styles/positron",
+    center: [-43.1786, -22.505],
+    zoom: 11.4,
+    attributionControl: true,
+  });
+  map.addControl(new maplibregl.NavigationControl(), "top-right");
+
+  map.on("error", (e) => {
+    if (
+      !state.mapReady &&
+      !state.fallbackApplied &&
+      (e?.error?.message?.includes("openfreemap") || e?.sourceId === "openmaptiles")
+    ) {
+      state.fallbackApplied = true;
+      map.setStyle(FALLBACK_RASTER_STYLE);
+    }
+  });
+
+  map.on("style.load", () => {
+    if (!state.mapReady) return;
+    ensureCustomLayers(map);
+    if (state.cityBundle) {
+      updateMapSources();
+      syncLayerVisibility();
+    }
+  });
+
+  map.on("load", () => {
+    state.mapReady = true;
+    ensureCustomLayers(map);
+
+    map.on("click", (ev) => {
+      handleQueryPoint(ev.lngLat.lng, ev.lngLat.lat);
+    });
+
+    if (state.cityBundle) {
+      const prof = state.cityBundle.profile;
+      map.jumpTo({ center: [prof.centroid_lon, prof.centroid_lat], zoom: 11.4 });
+      updateMapSources();
+      syncLayerVisibility();
+    }
+  });
+
+  state.map = map;
+}
+
+async function bootstrap() {
+  state.bootstrap = await detectBootstrap();
+  document.getElementById("snapshot-label").textContent =
+    `${state.bootstrap.snapshot_tag} · ${state.isStaticMode ? "Modo Estático" : "Motor DuckDB Local"}`;
+
+  initMap();
+
+  document.getElementById("search-form").addEventListener("submit", handleSearchSubmit);
+
+  document.querySelectorAll("#layer-controls input[type='checkbox']").forEach((cb) => {
+    cb.addEventListener("change", syncLayerVisibility);
+  });
+
+  const slider = document.getElementById("rain-sim-slider");
+  const simVal = document.getElementById("rain-sim-value");
+  const simBadge = document.getElementById("sim-badge");
+  const resetBtn = document.getElementById("rain-sim-reset");
+
+  slider.addEventListener("input", () => {
+    const val = Number(slider.value);
+    if (val <= 0) {
+      state.simRainMm = null;
+      simVal.textContent = "Live";
+      simBadge.textContent = "TEMPO REAL";
+      simBadge.classList.remove("sim-active");
+      resetBtn.hidden = true;
+    } else {
+      state.simRainMm = val;
+      simVal.textContent = `${val} mm`;
+      simBadge.textContent = "MODO SIMULAÇÃO";
+      simBadge.classList.add("sim-active");
+      resetBtn.hidden = false;
+    }
+    updateMapSources();
+    renderInspector();
+  });
+
+  resetBtn.addEventListener("click", () => {
+    slider.value = "0";
+    slider.dispatchEvent(new Event("input"));
+  });
+
+  // Start with Petrópolis/RJ (3303906) or first pilot city
+  const defaultCity = state.bootstrap.cities.find((c) => c.code_muni === 3303906) || state.bootstrap.cities[0];
+  await selectCity(defaultCity.code_muni);
+}
+
+bootstrap().catch((err) => {
+  document.getElementById("inspector-content").innerHTML = `<p class="muted">Erro ao inicializar: ${escapeHtml(err.message)}</p>`;
+});
