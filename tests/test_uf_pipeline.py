@@ -294,3 +294,20 @@ def test_large_json_object_ingest(tmp_path: Path) -> None:
                 assert "maximum_object_size=" in line, f"{src_name} missing maximum_object_size: {line}"
 
 
+def test_empty_point_filtered_before_hilbert() -> None:
+    con = duckdb.connect(":memory:")
+    con.execute("INSTALL spatial; LOAD spatial;")
+    con.execute("CREATE TABLE facilities_stage (id VARCHAR, geom GEOMETRY)")
+    con.execute("INSERT INTO facilities_stage VALUES ('ok', ST_Point(-56.09, -15.60)), ('empty', ST_GeomFromText('POINT EMPTY'))")
+    con.execute(
+        "DELETE FROM facilities_stage WHERE geom IS NULL OR ST_IsEmpty(geom) OR NOT isfinite(ST_X(geom)) OR NOT isfinite(ST_Y(geom))"
+    )
+    rows = con.execute(
+        """
+        SELECT id FROM facilities_stage
+        ORDER BY ST_Hilbert(geom, ST_Extent(ST_MakeEnvelope(-74.0, -34.0, -28.0, 6.0)))
+        """
+    ).fetchall()
+    assert rows == [("ok",)]
+
+

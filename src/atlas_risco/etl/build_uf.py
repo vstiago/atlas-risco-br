@@ -722,6 +722,9 @@ def build_uf(
             """
         )
         con.execute(
+            "DELETE FROM facilities_stage WHERE geom IS NULL OR ST_IsEmpty(geom) OR NOT isfinite(ST_X(geom)) OR NOT isfinite(ST_Y(geom))"
+        )
+        con.execute(
             """
             CREATE TABLE facilities_enriched AS
             WITH f5880 AS (
@@ -889,6 +892,9 @@ def build_uf(
                 )
                 """
             )
+        con.execute(
+            "DELETE FROM dams_enriched WHERE geom IS NULL OR ST_IsEmpty(geom) OR NOT isfinite(lon) OR NOT isfinite(lat)"
+        )
         con.execute(
             f"""
             COPY (

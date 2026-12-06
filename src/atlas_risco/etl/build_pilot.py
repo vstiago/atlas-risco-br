@@ -1127,6 +1127,9 @@ def build_pilot(
           AND geometry IS NOT NULL
         """
     )
+    con.execute(
+        "DELETE FROM facilities_stage WHERE geom IS NULL OR ST_IsEmpty(geom) OR NOT isfinite(ST_X(geom)) OR NOT isfinite(ST_Y(geom))"
+    )
 
     # Pre-tag every facility with intersecting hazards & exact metric distance to nearest R3/R4/ZAS
     con.execute(
@@ -1300,6 +1303,9 @@ def build_pilot(
             FROM raw r
             JOIN nearest n ON r.dam_id = n.dam_id AND n.rn = 1
             """
+        )
+        con.execute(
+            "DELETE FROM dams_enriched WHERE geom IS NULL OR ST_IsEmpty(geom) OR NOT isfinite(lon) OR NOT isfinite(lat)"
         )
         con.execute(
             f"""
