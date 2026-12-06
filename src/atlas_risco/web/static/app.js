@@ -132,6 +132,13 @@ function enrichHazardGeoJSON(rawFc) {
 }
 
 async function detectBootstrap() {
+  const host = window.location.hostname || "";
+  if (host.endsWith(".github.io") || host.endsWith(".pages.dev")) {
+    state.isStaticMode = true;
+    const sResp = await fetch("./data/bootstrap.json", { cache: "no-store" });
+    if (!sResp.ok) throw new Error(`HTTP ${sResp.status} carregando ./data/bootstrap.json`);
+    return await sResp.json();
+  }
   try {
     const resp = await fetch("/api/bootstrap", { cache: "no-store" });
     if (resp.ok) {
@@ -157,9 +164,10 @@ async function fetchModeJson(apiUrl, staticUrl) {
 function renderCitySwitcher() {
   const container = document.getElementById("city-switcher");
   if (!container || !state.bootstrap?.cities) return;
-  if (container.children.length === 0) {
-    for (const c of state.bootstrap.cities) {
-      const btn = document.createElement("button");
+  for (const c of state.bootstrap.cities) {
+    let btn = document.getElementById(`city-btn-${c.code_muni}`);
+    if (!btn) {
+      btn = document.createElement("button");
       btn.type = "button";
       btn.id = `city-btn-${c.code_muni}`;
       btn.className = "city-pill";
@@ -168,8 +176,6 @@ function renderCitySwitcher() {
       btn.addEventListener("click", () => selectCity(c.code_muni));
       container.appendChild(btn);
     }
-  }
-  for (const btn of container.children) {
     const isActive = Number(btn.dataset.codeMuni) === state.currentCodeMuni;
     btn.classList.toggle("active", isActive);
     btn.setAttribute("aria-pressed", isActive ? "true" : "false");
@@ -540,9 +546,20 @@ async function handleQueryPoint(lon, lat, cepStr = null) {
       const resp = await fetch(`/api/check?${params.toString()}`);
       if (resp.ok) {
         const report = await resp.json();
-        if (report.resolved_location.code_muni !== state.currentCodeMuni && report.resolved_location.code_muni) {
-          const isPilot = state.bootstrap.cities.some((c) => c.code_muni === report.resolved_location.code_muni);
-          if (isPilot) await selectCity(report.resolved_location.code_muni);
+        const resolvedMuni = report.resolved_location?.code_muni;
+        const hasSubMuni =
+          resolvedMuni &&
+          !(report.coverage_caveat || "").includes("não integra o pacote vetorial");
+        if (resolvedMuni && resolvedMuni !== state.currentCodeMuni && hasSubMuni) {
+          const already = state.bootstrap.cities.some((c) => c.code_muni === resolvedMuni);
+          if (!already) {
+            state.bootstrap.cities.push({
+              code_muni: resolvedMuni,
+              name_muni: report.resolved_location.name_muni,
+              uf: report.resolved_location.uf,
+            });
+          }
+          await selectCity(resolvedMuni);
         }
         if (state.searchMarker) state.searchMarker.remove();
         state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" })

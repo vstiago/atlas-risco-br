@@ -17,11 +17,15 @@ def export_static_site(
     *,
     out_dir: Path,
     refresh_live: bool = False,
+    city_codes: list[int] | None = None,
 ) -> dict[str, Any]:
     """Export standalone static HTML/CSS/JS + per-city GeoJSON & live rain JSON."""
     out_dir.mkdir(parents=True, exist_ok=True)
     data_out = out_dir / "data"
     data_out.mkdir(parents=True, exist_ok=True)
+
+    # Ensure GitHub Pages serves static assets verbatim without Jekyll filtering
+    (out_dir / ".nojekyll").write_text("", encoding="utf-8")
 
     static_src = Path(str(resources.files("atlas_risco").joinpath("web").joinpath("static")))
     for fname in ("index.html", "styles.css", "app.js"):
@@ -33,18 +37,19 @@ def export_static_site(
             )
         (out_dir / fname).write_text(content, encoding="utf-8")
 
-    # Also keep /static/ copy in case referenced
+    # Also keep /static/ copy clean
     static_copy = out_dir / "static"
     if static_copy.exists():
         shutil.rmtree(static_copy)
 
-    bootstrap = engine.get_web_bootstrap()
+    codes = list(city_codes) if city_codes else list(PILOT_MUNICIPALITIES.keys())
+    bootstrap = engine.get_web_bootstrap(city_codes=codes)
     (data_out / "bootstrap.json").write_text(
         json.dumps(bootstrap, ensure_ascii=False), encoding="utf-8"
     )
 
     exported_cities: list[int] = []
-    for cm in PILOT_MUNICIPALITIES:
+    for cm in codes:
         city_bundle = engine.get_city_web_bundle(cm)
         (data_out / f"city_{cm}.json").write_text(
             json.dumps(city_bundle, ensure_ascii=False), encoding="utf-8"

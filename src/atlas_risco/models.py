@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -167,6 +167,7 @@ class MunicipalityRiskProfile(BaseModel):
     s2id_total_records: int = 0
     s2id_federal_recognitions: int = 0
     s2id_recent_events_since_2020: int = 0
+    coverage_source: Literal["uf_pack", "pilot_pack", "municipal_only"] = "municipal_only"
     provenance: list[DataProvenance] = Field(default_factory=list)
 
 
@@ -256,4 +257,5 @@ class DatasetStatusOutput(BaseModel):
     pilot_municipalities: list[dict[str, str | int]] = Field(default_factory=list)
     files: list[DatasetFileStatus] = Field(default_factory=list)
     live_cache_files: list[str] = Field(default_factory=list)
+    installed_uf_packs: list[dict[str, Any]] = Field(default_factory=list)
     geocodebr_available: bool = False

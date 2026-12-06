@@ -267,10 +267,13 @@ def _parse_anm_kmz_placemarks(kmz_bytes: bytes) -> list[dict[str, Any]]:
 
 
 def _fetch_anm_breach_kmz_features(
-    tight_bboxes: dict[int, tuple[float, float, float, float]], cache_dir: Path
+    tight_bboxes: dict[int, tuple[float, float, float, float]],
+    cache_dir: Path,
+    *,
+    cache_key: str = "pilot",
 ) -> list[dict[str, Any]]:
     """Fetch ANM dam-breach vector polygons via f=kmz in small OID batches (cached)."""
-    cache_file = cache_dir / "anm_breach_pilot_kmz.json"
+    cache_file = cache_dir / f"anm_breach_{cache_key}_kmz.json"
     if cache_file.exists() and cache_file.stat().st_size > 10:
         return list(json.loads(cache_file.read_text(encoding="utf-8")))
 

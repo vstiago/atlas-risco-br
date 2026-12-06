@@ -62,11 +62,24 @@ risco export-web --out-dir ./site --refresh-live
 
 # 7. Run Stateless MCP v2 Server (stdio or streamable-http, 6 read-only tools)
 atlas-risco-mcp
+
+# 8. Expand to any Brazilian state (27 UFs) — download prebuilt release or compile locally
+risco dados listar
+risco dados baixar --uf SE          # pulls uf-SE.zip (~few MB) + verifies SHA-256
+risco dados compilar-uf --uf SE --package-zip /tmp/uf-SE.zip  # requires [etl] extra
+risco dados verificar --uf SE
 ```
+
+## Scaling to All 27 States (5,570 Municipalities)
+
+While `data/pilot/` ships inside git with the 6-city pilot pack (`23.4 MB`) alongside **all 5,573 municipalities**, **76,190 MIDR/S2iD disaster records**, and **live INMET/CEMADEN/INPE/Open-Meteo feeds**, sub-municipal layers for any full state (`AC`–`TO`) live as modular GeoParquet 1.1 packs (`states/<UF>/`):
+
+- Generated per UF in parallel via [`.github/workflows/etl-snapshot.yml`](.github/workflows/etl-snapshot.yml) (`~2–20 MB` per state, `~130–155 MB` core nationwide).
+- Discovered automatically by `AtlasEngine` across `~/.local/share/atlas-risco-br/states/<UF>` (`ATLAS_RISCO_STATES_DIR`).
 
 ## Architecture & WBS
 
-See [docs/WBS.md](docs/WBS.md) for the full Work Breakdown Structure, `v0.1.0` deliverables, and `v0.2.0` nationwide roadmap.
+See [docs/WBS.md](docs/WBS.md) for the hierarchical 3-level Work Breakdown Structure tree, `v0.1.0` deliverables, and `v0.2.0` nationwide roadmap.
 
 ## License & Data Attribution
 

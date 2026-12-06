@@ -14,6 +14,7 @@ from atlas_risco.constants import (
     RISK_TIER_RANK,
     is_offline_mode,
     resolve_data_dir,
+    resolve_states_dir,
     strip_accents,
 )
 from atlas_risco.geocoder import resolve_address_local, resolve_cep, resolve_coordinates
@@ -43,17 +44,47 @@ from atlas_risco.models import (
     ResolvedLocation,
     StructuralHazardHit,
 )
+from atlas_risco.snapshots import list_installed_uf_packs
 
 
 class AtlasEngine:
     """Thread-safe local-first DuckDB spatial engine for Brazilian disaster & climate risk."""
 
-    def __init__(self, data_dir: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        data_dir: str | Path | None = None,
+        states_dir: str | Path | None = None,
+    ) -> None:
+        self._explicit_data_dir = data_dir is not None
         self.data_dir = resolve_data_dir(data_dir)
+        self._explicit_states_dir = Path(states_dir) if states_dir is not None else None
         self._local = threading.local()
         self._init_lock = threading.Lock()
         self._spatial_ready = False
         self._manifest_cache: dict[str, Any] | None = None
+
+    def _state_roots(self) -> list[Path]:
+        raw: list[Path] = []
+        if self._explicit_states_dir is not None:
+            raw.append(self._explicit_states_dir)
+        raw.append(self.data_dir / "states")
+        if not self._explicit_data_dir:
+            raw.append(resolve_states_dir())
+        dedup: list[Path] = []
+        seen: set[Path] = set()
+        for r in raw:
+            if r not in seen:
+                seen.add(r)
+                dedup.append(r)
+        return dedup
+
+    def _find_uf_dir(self, uf: str) -> Path | None:
+        uf_norm = uf.strip().upper()
+        for root in self._state_roots():
+            cand = root / uf_norm
+            if (cand / f"hazard_polygons_{uf_norm}.parquet").exists() and (cand / "manifest.json").exists():
+                return cand
+        return None
 
     def _conn(self) -> duckdb.DuckDBPyConnection:
         con = getattr(self._local, "con", None)
@@ -101,6 +132,51 @@ class AtlasEngine:
 
     def _cep_pq(self) -> Path:
         return self.data_dir / "cep_centroids_pilot.parquet"
+
+    def _hazards_file_for_muni(self, muni: dict[str, Any]) -> Path | None:
+        uf_dir = self._find_uf_dir(muni["uf"])
+        if uf_dir is not None:
+            cand = uf_dir / f"hazard_polygons_{muni['uf']}.parquet"
+            if cand.exists():
+                return cand
+        if muni["is_pilot"] and self._hazards_pq().exists():
+            return self._hazards_pq()
+        return None
+
+    def _facilities_file_for_muni(self, muni: dict[str, Any]) -> Path | None:
+        uf_dir = self._find_uf_dir(muni["uf"])
+        if uf_dir is not None:
+            cand = uf_dir / f"critical_facilities_{muni['uf']}.parquet"
+            if cand.exists():
+                return cand
+        if muni["is_pilot"] and self._facilities_pq().exists():
+            return self._facilities_pq()
+        return None
+
+    def _dams_file_for_muni(self, muni: dict[str, Any]) -> Path | None:
+        uf_dir = self._find_uf_dir(muni["uf"])
+        if uf_dir is not None:
+            cand = uf_dir / f"dams_{muni['uf']}.parquet"
+            if cand.exists():
+                return cand
+        if muni["is_pilot"] and self._dams_pq().exists():
+            return self._dams_pq()
+        return None
+
+    def _cep_files(self) -> list[Path]:
+        files: list[Path] = []
+        seen_ufs: set[str] = set()
+        for pack in list_installed_uf_packs(self._state_roots()):
+            uf = str(pack["uf"]).upper()
+            if uf in seen_ufs:
+                continue
+            cand = Path(str(pack["path"])) / f"cep_centroids_{uf}.parquet"
+            if cand.exists():
+                files.append(cand)
+                seen_ufs.add(uf)
+        if self._cep_pq().exists():
+            files.append(self._cep_pq())
+        return files
 
     def _resolve_municipality_row(
         self,
@@ -153,17 +229,55 @@ class AtlasEngine:
         if row is None:
             raise LookupError(f"Código IBGE '{muni_query}' não encontrado.")
 
+        code_muni = int(row[0])
+        uf_val = str(row[2])
+        is_pilot = bool(row[3])
+        has_sgb = bool(row[4])
+        has_bater = bool(row[5])
+        c_pop = int(row[6] or 0)
+        c_dom = int(row[7] or 0)
+        e_pop = int(row[8] or 0)
+        e_dom = int(row[9] or 0)
+        has_uf_pack = False
+        coverage_source = "pilot_pack" if is_pilot else "municipal_only"
+
+        uf_dir = self._find_uf_dir(uf_val)
+        if uf_dir is not None:
+            stats_pq = uf_dir / f"muni_stats_{uf_val}.parquet"
+            has_uf_pack = True
+            coverage_source = "uf_pack"
+            if stats_pq.exists():
+                srow = con.execute(
+                    f"""
+                    SELECT has_sgb_mapping, has_bater_mapping, censo_2022_population,
+                           censo_2022_households, est_pop_high_risk, est_dom_high_risk
+                    FROM read_parquet('{stats_pq}')
+                    WHERE code_muni = ?
+                    LIMIT 1
+                    """,
+                    [code_muni],
+                ).fetchone()
+                if srow:
+                    has_sgb = bool(srow[0])
+                    has_bater = bool(srow[1])
+                    c_pop = int(srow[2] or 0)
+                    c_dom = int(srow[3] or 0)
+                    e_pop = int(srow[4] or 0)
+                    e_dom = int(srow[5] or 0)
+
         return {
-            "code_muni": int(row[0]),
+            "code_muni": code_muni,
             "name_muni": str(row[1]),
-            "uf": str(row[2]),
-            "is_pilot": bool(row[3]),
-            "has_sgb_mapping": bool(row[4]),
-            "has_bater_mapping": bool(row[5]),
-            "censo_2022_population": int(row[6] or 0),
-            "censo_2022_households": int(row[7] or 0),
-            "est_pop_high_risk": int(row[8] or 0),
-            "est_dom_high_risk": int(row[9] or 0),
+            "uf": uf_val,
+            "is_pilot": is_pilot,
+            "has_uf_pack": has_uf_pack,
+            "coverage_source": coverage_source,
+            "has_sgb_mapping": has_sgb,
+            "has_bater_mapping": has_bater,
+            "censo_2022_population": c_pop,
+            "censo_2022_households": c_dom,
+            "est_pop_high_risk": e_pop,
+            "est_dom_high_risk": e_dom,
             "centroid_lon": float(row[10]),
             "centroid_lat": float(row[11]),
         }
@@ -171,11 +285,12 @@ class AtlasEngine:
     @staticmethod
     def _coverage_caveat(muni: dict[str, Any], resolved: ResolvedLocation | None = None) -> str:
         parts: list[str] = []
-        if not muni["is_pilot"]:
+        if not muni["is_pilot"] and not muni.get("has_uf_pack"):
             parts.append(
                 f"{muni['name_muni']}/{muni['uf']} não integra o pacote vetorial piloto v0.1 "
-                "(cobertura sub-municipal disponível para Porto Alegre/RS, Petrópolis/RJ, "
-                "São Sebastião/SP, Recife/PE, Maceió/AL e Brumadinho/MG)."
+                f"e ainda não possui pacote estadual {muni['uf']} instalado "
+                f"(instale com `risco dados baixar --uf {muni['uf']}`; cobertura piloto pré-carregada para Porto Alegre/RS, "
+                "Petrópolis/RJ, São Sebastião/SP, Recife/PE, Maceió/AL e Brumadinho/MG)."
             )
         if not muni["has_sgb_mapping"] and not muni["has_bater_mapping"]:
             parts.append(
@@ -189,8 +304,11 @@ class AtlasEngine:
         if resolved and resolved.uncertainty_warning:
             parts.append(resolved.uncertainty_warning)
         if not parts:
+            src_label = (
+                f"estadual ({muni['uf']})" if muni.get("has_uf_pack") else "piloto"
+            )
             parts.append(
-                f"Base vetorial piloto carregada para {muni['name_muni']}/{muni['uf']}. "
+                f"Base vetorial {src_label} carregada para {muni['name_muni']}/{muni['uf']}. "
                 "Áreas não mapeadas ainda podem apresentar risco local não inventariado."
             )
         return " ".join(parts)
@@ -214,7 +332,7 @@ class AtlasEngine:
         if lat is not None and lon is not None:
             resolved = resolve_coordinates(con, self.data_dir, lat, lon)
         elif cep:
-            resolved = resolve_cep(con, self.data_dir, cep)
+            resolved = resolve_cep(con, self.data_dir, cep, cep_files=self._cep_files())
         elif address:
             resolved = resolve_address_local(con, self.data_dir, address)
         else:
@@ -250,8 +368,8 @@ class AtlasEngine:
         deg_pad = max(0.02, (eff_radius / 111_000.0) * 1.5 + 0.01)
 
         hits: list[StructuralHazardHit] = []
-        haz_pq = self._hazards_pq()
-        if haz_pq.exists() and muni["is_pilot"]:
+        haz_pq = self._hazards_file_for_muni(muni)
+        if haz_pq is not None and haz_pq.exists():
             rows = con.execute(
                 f"""
                 WITH pt AS (
@@ -352,8 +470,8 @@ class AtlasEngine:
 
         # Nearby dams within 25 km
         dam_hits: list[NearbyDamHit] = []
-        dams_pq = self._dams_pq()
-        if dams_pq.exists() and muni["is_pilot"]:
+        dams_pq = self._dams_file_for_muni(muni)
+        if dams_pq is not None and dams_pq.exists():
             dam_pad = 0.28
             drows = con.execute(
                 f"""
@@ -454,33 +572,36 @@ class AtlasEngine:
         by_cat: dict[str, int] = {}
         by_tier: dict[str, int] = {}
         haz_count = 0
-        if self._hazards_pq().exists() and muni["is_pilot"]:
+        haz_pq = self._hazards_file_for_muni(muni)
+        if haz_pq is not None and haz_pq.exists():
             for cat, cnt in con.execute(
-                f"SELECT hazard_category, COUNT(*) FROM read_parquet('{self._hazards_pq()}') WHERE code_muni = ? GROUP BY 1",
+                f"SELECT hazard_category, COUNT(*) FROM read_parquet('{haz_pq}') WHERE code_muni = ? GROUP BY 1",
                 [cm],
             ).fetchall():
                 by_cat[str(cat)] = int(cnt)
                 haz_count += int(cnt)
             for tier, cnt in con.execute(
-                f"SELECT risk_tier, COUNT(*) FROM read_parquet('{self._hazards_pq()}') WHERE code_muni = ? GROUP BY 1",
+                f"SELECT risk_tier, COUNT(*) FROM read_parquet('{haz_pq}') WHERE code_muni = ? GROUP BY 1",
                 [cm],
             ).fetchall():
                 by_tier[str(tier)] = int(cnt)
 
         fac_inside = 0
-        if self._facilities_pq().exists() and muni["is_pilot"]:
+        fac_pq = self._facilities_file_for_muni(muni)
+        if fac_pq is not None and fac_pq.exists():
             fac_inside = int(
                 con.execute(
-                    f"SELECT COUNT(*) FROM read_parquet('{self._facilities_pq()}') WHERE code_muni = ? AND in_high_risk_polygon",
+                    f"SELECT COUNT(*) FROM read_parquet('{fac_pq}') WHERE code_muni = ? AND in_high_risk_polygon",
                     [cm],
                 ).fetchone()[0]
             )
 
         dams_cnt = 0
-        if self._dams_pq().exists() and muni["is_pilot"]:
+        dams_pq = self._dams_file_for_muni(muni)
+        if dams_pq is not None and dams_pq.exists():
             dams_cnt = int(
                 con.execute(
-                    f"SELECT COUNT(*) FROM read_parquet('{self._dams_pq()}') WHERE code_muni = ?",
+                    f"SELECT COUNT(*) FROM read_parquet('{dams_pq}') WHERE code_muni = ?",
                     [cm],
                 ).fetchone()[0]
             )
@@ -504,7 +625,7 @@ class AtlasEngine:
         built_date = str(self._manifest().get("built_at_utc", ""))[:10] or "2026-12-06"
         provs = [
             DataProvenance(
-                source_id="ATLAS_RISCO_PILOT_GEO",
+                source_id=f"ATLAS_RISCO_{'UF_' + muni['uf'] if muni.get('has_uf_pack') else 'PILOT'}_GEO",
                 source_agency="SGB/CPRM + IBGE/CEMADEN BATER + ANA + ANM + Censo 2022",
                 reference_date=built_date,
                 snapshot_tag=self.snapshot_tag,
@@ -543,6 +664,7 @@ class AtlasEngine:
             s2id_total_records=s2id_total,
             s2id_federal_recognitions=s2id_rec,
             s2id_recent_events_since_2020=s2id_2020,
+            coverage_source=muni["coverage_source"],
             provenance=provs,
         )
 
@@ -669,9 +791,9 @@ class AtlasEngine:
 
         inside: list[CriticalFacilityExposureItem] = []
         buf250: list[CriticalFacilityExposureItem] = []
-        fac_pq = self._facilities_pq()
+        fac_pq = self._facilities_file_for_muni(muni)
 
-        if fac_pq.exists() and muni["is_pilot"]:
+        if fac_pq is not None and fac_pq.exists():
             ft_clause = "AND facility_type = ?" if facility_type else ""
             params: list[Any] = [cm]
             if facility_type:
@@ -859,16 +981,18 @@ class AtlasEngine:
             ],
             files=statuses,
             live_cache_files=list_live_cache_files(),
+            installed_uf_packs=list_installed_uf_packs(self._state_roots()),
             geocodebr_available=has_geocodebr,
         )
 
     # ------------------------------------------------------------------
     # Web Browser Map Export / API Helpers
     # ------------------------------------------------------------------
-    def get_web_bootstrap(self) -> dict[str, Any]:
+    def get_web_bootstrap(self, city_codes: list[int] | None = None) -> dict[str, Any]:
+        codes = list(city_codes) if city_codes else list(PILOT_MUNICIPALITIES.keys())
         profiles = [
             self.get_municipality_risk_profile(cm).model_dump(mode="json")
-            for cm in PILOT_MUNICIPALITIES
+            for cm in codes
         ]
         return {
             "snapshot_tag": self.snapshot_tag,
@@ -878,13 +1002,15 @@ class AtlasEngine:
 
     def get_city_web_bundle(self, code_muni: int) -> dict[str, Any]:
         con = self._conn()
+        muni = self._resolve_municipality_row(code_muni)
         profile = self.get_municipality_risk_profile(code_muni).model_dump(mode="json")
         history = self.list_disaster_history(code_muni, limit=40).model_dump(mode="json")
         exposure = self.get_critical_exposure(code_muni).model_dump(mode="json")
 
         # Hazard GeoJSON
         haz_features: list[dict[str, Any]] = []
-        if self._hazards_pq().exists():
+        haz_pq = self._hazards_file_for_muni(muni)
+        if haz_pq is not None and haz_pq.exists():
             rows = con.execute(
                 f"""
                 SELECT polygon_id, source_id, source_agency, survey_date,
@@ -892,7 +1018,7 @@ class AtlasEngine:
                        surveyed_people_exposed, censo2022_est_pop_exposed,
                        censo2022_est_dom_exposed, recommended_interventions,
                        ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, 0.00008))
-                FROM read_parquet('{self._hazards_pq()}')
+                FROM read_parquet('{haz_pq}')
                 WHERE code_muni = ?
                 """,
                 [int(code_muni)],
@@ -921,13 +1047,14 @@ class AtlasEngine:
 
         # Exposed Facilities GeoJSON
         fac_features: list[dict[str, Any]] = []
-        if self._facilities_pq().exists():
+        fac_pq = self._facilities_file_for_muni(muni)
+        if fac_pq is not None and fac_pq.exists():
             frows = con.execute(
                 f"""
                 SELECT facility_id, facility_type, name, lon, lat,
                        intersecting_hazard_categories, highest_risk_tier,
                        in_high_risk_polygon, distance_to_nearest_r3_r4_m
-                FROM read_parquet('{self._facilities_pq()}')
+                FROM read_parquet('{fac_pq}')
                 WHERE code_muni = ?
                   AND (in_high_risk_polygon OR distance_to_nearest_r3_r4_m <= 250.0)
                 """,
@@ -952,12 +1079,13 @@ class AtlasEngine:
 
         # Dams GeoJSON (within municipality or 25 km)
         dam_features: list[dict[str, Any]] = []
-        if self._dams_pq().exists():
+        dams_pq = self._dams_file_for_muni(muni)
+        if dams_pq is not None and dams_pq.exists():
             drows = con.execute(
                 f"""
                 SELECT dam_id, name, purpose, risk_category_cri, potential_damage_dpa,
                        has_public_breach_polygon, source_agency, lon, lat
-                FROM read_parquet('{self._dams_pq()}')
+                FROM read_parquet('{dams_pq}')
                 WHERE code_muni = ?
                 """,
                 [int(code_muni)],
@@ -981,11 +1109,17 @@ class AtlasEngine:
 
         # Compact CEP dictionary for zero-backend static lookup
         cep_index: dict[str, list[Any]] = {}
-        if self._cep_pq().exists():
+        uf_dir = self._find_uf_dir(muni["uf"])
+        cep_pq = (
+            (uf_dir / f"cep_centroids_{muni['uf']}.parquet")
+            if uf_dir is not None and (uf_dir / f"cep_centroids_{muni['uf']}.parquet").exists()
+            else self._cep_pq()
+        )
+        if cep_pq.exists():
             crows = con.execute(
                 f"""
                 SELECT cep, lon, lat, spread_radius_m, is_general_cep
-                FROM read_parquet('{self._cep_pq()}')
+                FROM read_parquet('{cep_pq}')
                 WHERE code_muni = ?
                 """,
                 [int(code_muni)],

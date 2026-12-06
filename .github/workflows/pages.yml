@@ -31,6 +31,8 @@ jobs:
         run: uv sync
       - name: Export static MapLibre web bundle with live rain/alerts
         run: uv run risco export-web --out-dir site --refresh-live
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

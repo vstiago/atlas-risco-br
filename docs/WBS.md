@@ -1,110 +1,184 @@
-# `atlas-risco-br` — Work Breakdown Structure (WBS)
+# `atlas-risco-br` — Hierarchical Work Breakdown Structure (WBS)
 
-> **Thesis:** *Compile messy Brazilian geospatial/hazard data once into GeoParquet 1.1 → query deterministically, cheaply, and offline via DuckDB, Python SDK, CLI, MCP v2, and interactive Web Map.*
-
----
-
-## Pilot Cohort (`v0.1.0`)
-
-| IBGE Code | Municipality / UF | Primary Risk Archetypes Covered |
-|---|---|---|
-| `4314902` | **Porto Alegre / RS** | Fluvial/urban floods, ANA 2025 RS Flood Risk, S2iD 2024 Calamidade, dense CNES/INEP facilities |
-| `3303906` | **Petrópolis / RJ** | Steep-slope landslides, dense BATER + SGB R3/R4, active CEMADEN alerts |
-| `3550704` | **São Sebastião / SP** | Coastal Serra do Mar flash floods & debris flows (*corrida de massa / enxurrada*) |
-| `2611606` | **Recife / PE** | Urban hillside landslides + coastal/lowland floods |
-| `2704302` | **Maceió / AL** | Geological evaporite subsidence/collapse (Pinheiro/Mutange/Bebedouro/Bom Parto R4) + floods/hillsides |
-| `3109006` | **Brumadinho / MG** | ANM mining dam-breach inundation polygons (`Manchas_Inundação_das_Barragens` ZAS/ZSS) + SNISB high-DPA dams |
+> **Thesis:** *Compile messy Brazilian geospatial and disaster data once into GeoParquet 1.1 → query deterministically, cheaply, and offline via DuckDB, Python SDK, CLI, MCP v2, and interactive Web Map.*
 
 ---
 
-## Release 1: `v0.1.0` — 6-City Pilot Engine, CLI, MCP v2 & Live Rain Map
+## Architecture Tree (`0.0 atlas-risco-br`)
 
-### WBS 1.0 — Foundation, Packaging & CI/CD Split
-- **GitHub Issue:** `#1` (`wbs:foundation`)
-- **Deliverables:**
-  - `LICENSE` (MIT), `README.md`, `.gitignore`, `docs/WBS.md`
-  - Lean `pyproject.toml` (`requires-python = ">=3.12"`, core deps: `duckdb>=2.0.1`, `pydantic>=2.12.0`, `mcp>=2.3.0,<3.0.0`, `click>=8.1.0`)
-  - Optional extras: `[geocode]` (`geocodebr>=0.2.0`), `[etl]` (`openpyxl`, `h3`), `[dev]` (`pytest`, `pytest-asyncio`, `ruff`, `httpx`)
-  - `.github/workflows/ci.yml` (offline `ruff` + `pytest`, zero `.gov.br` calls)
-  - `.github/workflows/etl-snapshot.yml` (weekly cron + `workflow_dispatch` ETL compiler)
-  - `.github/workflows/pages.yml` (static web map build & GitHub Pages deployment)
-- **Acceptance Criteria:** `uv sync --all-extras` succeeds cleanly; core wheel installs with zero heavy GIS C-libraries (`geopandas`/`gdal`/`libspatialite`).
+```mermaid
+flowchart TD
+    W0["0.0 atlas-risco-br"]
+    R1["Release v0.1.0: 6-City Pilot & Live Rain Map (Done)"]
+    R2["Release v0.2.0: Nationwide 27-UF & Static Scale (Active)"]
 
-### WBS 2.0 — Domain Contracts, Taxonomy & Life-Safety Guardrails
-- **GitHub Issue:** `#2` (`wbs:foundation`)
-- **Deliverables:**
-  - `src/atlas_risco/constants.py`: 6-city pilot metadata, COBRADE-to-`HazardCategory` normalization (mapping subsidence/colapso to `erosion_subsidence`), rain-watch thresholds, official emergency numbers (`199`, `193`, `192`).
-  - `src/atlas_risco/safety.py`: Mandatory `SafetyNotice` builder and CLI/Markdown safety banners pointing to Defesa Civil (`199`), Bombeiros (`193`), SAMU (`192`), and *Defesa Civil Alerta* (Cell Broadcast).
-  - `src/atlas_risco/models.py`: Strict Pydantic v2 input/output models (`CheckLocationRiskInput/Output`, `MunicipalityRiskProfile`, `DisasterHistoryOutput`, `CriticalExposureOutput`, `ActiveAlertsOutput`, `DatasetStatusOutput`, `DataProvenance`).
-  - `src/atlas_risco/http_client.py`: Resilient HTTP/SSL client with browser `User-Agent`, retries, and bundled `SectigoPublicServerAuthenticationCAOVR36` intermediate CA PEM for strict TLS verification against `geo.anm.gov.br`.
-- **Acceptance Criteria:** Every public response model embeds `SafetyNotice` and explicit `DataProvenance` distinguishing static structural layers from live feeds.
+    W0 --> R1
+    W0 --> R2
 
-### WBS 3.0 — Multi-Source Primary ETL Compiler (`data/pilot/` GeoParquet 1.1)
-- **GitHub Issue:** `#3` (`wbs:etl`)
-- **Deliverables:**
-  - `src/atlas_risco/etl/build_pilot.py` compiling real primary sources into `data/pilot/`:
-    1. `municipalities_br.parquet` (5,570 municipalities from `ipea/geobr_prep_data` v2.0.0 with `is_pilot`, `has_sgb_mapping`, `has_bater_mapping`, centroids, Censo 2022 totals)
-    2. `hazard_polygons_pilot.parquet` (SGB `risco_geologico` R3/R4 + SGB high-susceptibility + IBGE/CEMADEN BATER + ANA `250 m` flood-reach corridors in `EPSG:5880` + ANM mining dam-breach ZAS/ZSS polygons, enriched with deduplicated Censo 2022 areal-weighted exposed population & households)
-    3. `dams_pilot.parquet` (ANA SNISB + ANM SIGBM dams within 25 km of pilot municipalities)
-    4. `critical_facilities_pilot.parquet` (CNES `healthfacilities_202604` + INEP `schools_2025` pre-tagged with intersecting hazards and `EPSG:5880` metric distances)
-    5. `cep_centroids_pilot.parquet` (CNEFE 2022 8-digit CEP centroids, spread radius, and `is_general_cep` flag)
-    6. `s2id_history_br.parquet` (1991–2025 MIDR/CEPED Atlas Digital consolidated CSV across all 5,570 municipalities)
-    7. `manifest.json` (SHA-256 checksums, row counts, CRS, GeoParquet 1.1 validation, source timestamps)
-- **Acceptance Criteria:** All spatial files are valid GeoParquet 1.1 (`OGC:CRS84`, `bbox` struct, Hilbert-sorted, ZSTD compressed), total `data/pilot/` < 50 MB, zero fabricated polygons.
+    R1 --> W1["1.0 Foundation, Packaging & CI/CD (#1 Done)"]
+    R1 --> W2["2.0 Contracts, Taxonomy & Life-Safety (#2 Done)"]
+    R1 --> W3["3.0 Primary Pilot ETL Compiler (#3 Done)"]
+    R1 --> W4["4.0 Offline DuckDB Engine & Zero-PII Geocoder (#4 Done)"]
+    R1 --> W5["5.0 Live Layer B: Alerts & Rain Trigger (#5 Done)"]
+    R1 --> W6["6.0 Click CLI & Stateless MCP v2 (#6 Done)"]
+    R1 --> W7["7.0 Interactive Web Map & Static Export (#7 Done)"]
+    R1 --> W8["8.0 QA, Privacy Audit & v0.1.0 Release (#8 Done)"]
 
-### WBS 4.0 — Deterministic Offline DuckDB Engine & Zero-PII Local Geocoder
-- **GitHub Issue:** `#4` (`wbs:engine`)
-- **Deliverables:**
-  - `src/atlas_risco/geocoder.py`: Two-tier offline resolver (built-in `cep_centroids_pilot.parquet` with `street_cep` 150 m uncertainty buffer & `general_municipality_cep` guard + optional `geocodebr` street+number adapter).
-  - `src/atlas_risco/engine.py`: Read-only DuckDB `spatial` query engine using `bbox` struct pushdown predicates and `EPSG:5880` (`always_xy := true`) metric buffers/distances, plus municipality coverage caveats (`has_sgb_mapping` / `has_bater_mapping`).
-- **Acceptance Criteria:** Sub-50 ms deterministic offline queries across all 6 pilot cities; zero outbound network calls during offline mode.
+    R2 --> W9["9.0 27-UF State Pipeline & Snapshots (#9 Active)"]
+    R2 --> W10["10.0 PMTiles & DuckDB-Wasm Browser (#10 Planned)"]
+    R2 --> W11["11.0 AdaptaBrasil 2030/2050 & DOU Portarias (#11 Planned)"]
 
-### WBS 5.0 — Dynamic Layer B: Live Alerts & Measured/Predicted Rainfall Engine
-- **GitHub Issue:** `#5` (`wbs:live-rain`)
-- **Deliverables:**
-  - `src/atlas_risco/live/cache.py`: Local JSON TTL cache (`~/.cache/atlas-risco-br/live/`) with graceful offline fallback (`cached_fallback` / `unavailable_offline`).
-  - `src/atlas_risco/live/inmet.py`: `apiprevmet3.inmet.gov.br/avisos/ativos` parser (GeoJSON polygons + IBGE `geocodes`).
-  - `src/atlas_risco/live/cemaden.py`: `painelalertas.cemaden.gov.br/wsAlertas2` + `resources.cemaden.gov.br/dados/311_24.json` parser with strict `<6h` `atualizado` staleness detection.
-  - `src/atlas_risco/live/inpe.py`: `dataserver-coids.inpe.br` daily `focos_diario_br_YYYYMMDD.csv` hotspot fetcher.
-  - `src/atlas_risco/live/rain_forecast.py`: Open-Meteo hourly past-72h + next-72h quantitative rainfall (`mm`) queried strictly by **municipality centroid** (zero-PII/LGPD invariant).
-  - `src/atlas_risco/live/activation.py`: 3-state `DynamicActivationState` classifier (`baseline_structural`, `pluviometric_watch`, `official_alert_active`) that keeps non-pluvial hazards (`erosion_subsidence`, `dam_breach_zas`) immune from synthetic rain triggers.
-- **Acceptance Criteria:** Offline fallback succeeds cleanly without exceptions; CEMADEN staleness guard triggers on >6h old feeds; user coordinates/CEP never leave the device.
-
-### WBS 6.0 — Click CLI (`risco`) & Stateless MCP v2 Server (`atlas-risco-mcp`)
-- **GitHub Issue:** `#6` (`wbs:cli-mcp`)
-- **Deliverables:**
-  - `src/atlas_risco/cli.py`: `risco` CLI with `check`, `municipio`, `historico`, `exposicao`, `alertas`, `status`, `mapa`, `export-web` (`--json` + formatted terminal output with life-safety banner).
-  - `src/atlas_risco/mcp_server.py`: `from mcp.server import MCPServer` exposing 6 strictly read-only tools (`check_location_risk`, `get_municipality_risk_profile`, `list_disaster_history`, `get_critical_exposure`, `get_active_alerts`, `get_dataset_status`) with `ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True)`.
-- **Acceptance Criteria:** Verified end-to-end via `mcp.Client` and `click.testing.CliRunner`.
-
-### WBS 7.0 — Interactive Web Browser Map (`risco mapa` & `risco export-web`)
-- **GitHub Issue:** `#7` (`wbs:web-map`)
-- **Deliverables:**
-  - `src/atlas_risco/web/server.py`: Starlette + Uvicorn local server (`/`, `/api/bootstrap`, `/api/city/{code_muni}`, `/api/check`, `/api/live/{code_muni}`) using packages already bundled by `mcp`.
-  - `src/atlas_risco/web/exporter.py`: `risco export-web` static site generator (HTML/CSS/JS + GeoJSON + live/fallback JSON) ready for GitHub Pages.
-  - `src/atlas_risco/web/static/{index.html,styles.css,app.js}`: MapLibre GL JS explorer with 6-city switcher, local CEP/lat-lon search, 3-state polygon styling, live rain gauge + INMET overlays, rain-simulation slider (`MODO SIMULAÇÃO`), critical facility & S2iD inspector drawer, and persistent `199 / 193 / 192` footer.
-- **Acceptance Criteria:** Dual-mode JS works both against `risco mapa` API and exported static files; live browser QA passes with zero console errors.
-
-### WBS 8.0 — QA, LGPD Privacy Audit, Live Browser Verification & Release
-- **GitHub Issue:** `#8` (`wbs:qa`)
-- **Deliverables:**
-  - Full `pytest` suite (`test_geometry_and_crs.py`, `test_engine_pilot.py`, `test_geocoder_privacy.py`, `test_live_and_rain.py`, `test_mcp_v2.py`, `test_web_and_cli.py`)
-  - Clean `ruff check src tests`
-  - Live browser verification of all 6 pilot cities + CEP lookup + rain simulation slider
-  - Pushed repository, closed `#1`–`#8`, open `#9`–`#11` in `v0.2.0` milestone.
+    W9 --> W91["9.1 Single-UF Vectorized ETL (build_uf.py)"]
+    W9 --> W92["9.2 SHA-256 Packager & Release Pull (snapshots.py)"]
+    W9 --> W93["9.3 Partition-Aware AtlasEngine & Multi-UF CEP"]
+    W9 --> W94["9.4 CLI 'risco dados' Subcommands"]
+    W9 --> W95["9.5 27-UF Matrix Actions & Release Publisher"]
+    W9 --> W96["9.6 Scheduled Full 27-UF Release Publish"]
+```
 
 ---
 
-## Release 2: `v0.2.0` — Nationwide Expansion & Automated Releases (Roadmap)
+## Status Legend
+- `[x]` Completed & verified
+- `[~]` In progress in current `v0.2.0` foundation sprint
+- `[ ]` Planned backlog
 
-### WBS 9.0 — Nationwide 27-UF Partitioned GeoParquet Build & Scheduled GitHub Releases
-- **GitHub Issue:** `#9` (`roadmap:v0.2`, `wbs:etl`)
-- **Scope:** Compile per-UF GeoParquet packs (`uf=AC`..`uf=TO`) for all 5,570 municipalities, publish immutable `data-vYYYY.MM.DD` GitHub Release assets, and add `risco data pull --uf XX` / `risco data verify`.
+---
 
-### WBS 10.0 — PMTiles Vector Tile Pyramid & DuckDB-Wasm Browser Mode
-- **GitHub Issue:** `#10` (`roadmap:v0.2`, `wbs:web-map`)
-- **Scope:** Generate national Tippecanoe/PMTiles vector layers for sub-second nationwide map rendering and optional zero-backend DuckDB-Wasm queries in static GitHub Pages.
+## Release 1: `v0.1.0` — 6-City Pilot Engine, CLI, MCP v2 & Live Rain Map (Completed)
 
-### WBS 11.0 — AdaptaBrasil MCTI Climate Projections & DOU Current-Year S2iD Portarias
-- **GitHub Issue:** `#11` (`roadmap:v0.2`, `wbs:etl`)
-- **Scope:** Integrate AdaptaBrasil MCTI municipal geo-hydrological projection indices (2030/2050 scenarios) and parse *Diário Oficial da União* (`in.gov.br`) SEDEC/MIDR recognition *Portarias* to bridge the current-year `s2id.mi.gov.br` geo-block gap.
+> **Pilot Cohort (6 Risk Archetypes):** `4314902` Porto Alegre/RS (fluvial/urban floods), `3303906` Petrópolis/RJ (steep-slope landslides + CEMADEN), `3550704` São Sebastião/SP (Serra do Mar debris flows/flash floods), `2611606` Recife/PE (urban hillsides + lowland floods), `2704302` Maceió/AL (evaporite subsidence R4 + hillsides), `3109006` Brumadinho/MG (ANM mining dam-breach ZAS/ZSS + SNISB high-DPA dams).
+
+- `[x]` **1.0 Foundation, Packaging & CI/CD Split** *(GitHub Issue `#1`)*
+  - `[x]` **1.1 Lean Python `>=3.12` Packaging (`pyproject.toml`, `uv.lock`)**
+    - `[x]` `1.1.1` Restrict core runtime dependencies to `duckdb>=2.0.1`, `pydantic>=2.12.0`, `mcp>=2.3.0,<3.0.0`, `click>=8.1.0` (zero heavy GDAL/GeoPandas wheels).
+    - `[x]` `1.1.2` Configure optional extras `[geocode]` (`geocodebr>=0.2.0`), `[etl]` (`openpyxl`, `h3`, `pyarrow`), and `[dev]` (`pytest`, `pytest-asyncio`, `ruff`, `httpx`).
+    - `[x]` `1.1.3` Register CLI console scripts `risco = "atlas_risco.cli:main"` and `atlas-risco-mcp = "atlas_risco.mcp_server:main"`.
+  - `[x]` **1.2 Repository Governance & Documentation**
+    - `[x]` `1.2.1` Add MIT `LICENSE`, architecture `README.md`, and `.gitignore` tracking curated `data/pilot/*.parquet` while excluding local caches.
+    - `[x]` `1.2.2` Maintain hierarchical WBS tree (`docs/WBS.md`) mapped 1:1 to GitHub Milestones and Issues.
+  - `[x]` **1.3 Decoupled GitHub Actions Workflows**
+    - `[x]` `1.3.1` `.github/workflows/ci.yml`: deterministic offline `ruff` + `pytest` gate on every push/PR (`ATLAS_RISCO_OFFLINE=1`).
+    - `[x]` `1.3.2` `.github/workflows/etl-snapshot.yml`: isolated weekly/manual GeoParquet compiler separated from core CI.
+    - `[x]` `1.3.3` `.github/workflows/pages.yml`: scheduled 30-min static live-rain exporter & GitHub Pages deployment (with `configure-pages@v5`).
+
+- `[x]` **2.0 Domain Contracts, COBRADE Taxonomy & Life-Safety Guardrails** *(GitHub Issue `#2`)*
+  - `[x]` **2.1 Risk Taxonomy & Thresholds (`src/atlas_risco/constants.py`)**
+    - `[x]` `2.1.1` Map COBRADE codes & SGB/BATER/S2iD typology strings via `classify_hazard_category()` (including `erosion_subsidence` and `dam_breach_zas`).
+    - `[x]` `2.1.2` Define pluvial vs non-pluvial hazard sets (`PLUVIAL_HAZARDS`, `NON_PLUVIAL_HAZARDS`) and 3h/24h/72h rain watch thresholds.
+  - `[x]` **2.2 Mandatory Life-Safety Notices (`src/atlas_risco/safety.py`)**
+    - `[x]` `2.2.1` Build structured `SafetyNotice` pointing to **Defesa Civil (`199`)**, **Bombeiros (`193`)**, **SAMU (`192`)**, and *Defesa Civil Alerta* (Cell Broadcast).
+    - `[x]` `2.2.2` Surface non-official advisory disclaimer ("absence of polygon ≠ absence of risk") across SDK, CLI, MCP, and Web UI.
+  - `[x]` **2.3 Pydantic v2 Schemas & Provenance (`src/atlas_risco/models.py`)**
+    - `[x]` `2.3.1` Define strict schemas: `CheckLocationRiskOutput`, `MunicipalityRiskProfile`, `DisasterHistoryOutput`, `CriticalExposureOutput`, `ActiveAlertsOutput`, `DatasetStatusOutput`.
+    - `[x]` `2.3.2` Attach explicit `DataProvenance` distinguishing offline compiled snapshots from live `Layer B` feeds and `cache_state`.
+  - `[x]` **2.4 Strict TLS & Resilient Gov HTTP Client (`src/atlas_risco/http_client.py`)**
+    - `[x]` `2.4.1` Bundle `SectigoPublicServerAuthenticationCAOVR36` (`sectigo_ov_r36.pem`) for `CERT_REQUIRED` TLS against `geo.anm.gov.br`.
+    - `[x]` `2.4.2` Implement browser `User-Agent` headers (for `apiprevmet3.inmet.gov.br`) and deterministic 4xx bailout / backoff retries.
+
+- `[x]` **3.0 Multi-Source Primary ETL Compiler — 6-City Pilot (`data/pilot/`)** *(GitHub Issue `#3`)*
+  - `[x]` **3.1 Base Boundaries & Lookup Tables**
+    - `[x]` `3.1.1` Compile 5,573 IBGE municipalities (`ipea/geobr_prep_data` v2.0.0) into `municipalities_br.parquet` with Censo 2022 population & households.
+    - `[x]` `3.1.2` Tag nationwide `has_sgb_mapping` and `has_bater_mapping` flags.
+  - `[x]` **3.2 Structural Hazard Polygons (`hazard_polygons_pilot.parquet`)**
+    - `[x]` `3.2.1` Ingest SGB/CPRM `risco_geologico` R3/R4 sectors & `suscet_*` high-susceptibility polygons via paginated GeoServer WFS 2.0 (`sortBy`).
+    - `[x]` `3.2.2` Ingest SGB `sig_maceio` Pinheiro/Mutange subsidence & instability layers (reprojected `EPSG:31985` → `OGC:CRS84`).
+    - `[x]` `3.2.3` Ingest IBGE/CEMADEN BATER polygons enriched with `PARBR2018_VariaveisMorador.xlsx` resident counts.
+    - `[x]` `3.2.4` Ingest ANA flood-vulnerable reaches (`250 m` buffered in metric `EPSG:5880` with `always_xy := true`).
+    - `[x]` `3.2.5` Recover ANM dam-breach ZAS/ZSS vector polygons (`Manchas_Inundação_das_Barragens`) via small-batch `f=kmz` KML parsing (`_fetch_anm_breach_kmz_features`).
+  - `[x]` **3.3 Pre-Computed Censo 2022 Exposure**
+    - `[x]` `3.3.1` Compute areal-weighted exposed population/households per polygon from IBGE Censo 2022 UF GeoPackages (`EPSG:5880`).
+    - `[x]` `3.3.2` Deduplicate overlapping R3/R4/ZAS sectors via `ST_Union_Agg` per municipality to prevent double-counting.
+  - `[x]` **3.4 Critical Facilities, Dams & Offline CEPs**
+    - `[x]` `3.4.1` Pre-tag 3,758 CNES health facilities + active INEP schools (`critical_facilities_pilot.parquet`) with intersecting hazards and metric distances.
+    - `[x]` `3.4.2` Compile 805 ANA SNISB + ANM SIGBM dams within 25 km (`dams_pilot.parquet`) and 23,565 CNEFE 2022 CEP centroids (`cep_centroids_pilot.parquet`).
+  - `[x]` **3.5 S2iD Disaster History & GeoParquet 1.1 Verification**
+    - `[x]` `3.5.1` Parse MIDR/CEPED Atlas Digital CSV (`1991–2025`, 76,190 records across 5,256 municipalities) into `s2id_history_br.parquet`.
+    - `[x]` `3.5.2` Upgrade Parquet `geo` metadata in-place to GeoParquet `1.1.0` (`covering.bbox` + `ST_Hilbert` + ZSTD) and emit SHA-256 `manifest.json` (`23.42 MB` total).
+
+- `[x]` **4.0 Deterministic Offline DuckDB Engine & Zero-PII Geocoder** *(GitHub Issue `#4`)*
+  - `[x]` **4.1 Thread-Safe Spatial Query Engine (`src/atlas_risco/engine.py`)**
+    - `[x]` `4.1.1` Thread-local DuckDB connections with `spatial` extension, GeoParquet `bbox` struct pushdown, and `EPSG:5880` distance queries.
+    - `[x]` `4.1.2` Expose 6 deterministic query methods (`check_location_risk`, `get_municipality_risk_profile`, `list_disaster_history`, `get_critical_exposure`, `get_active_alerts`, `get_dataset_status`).
+  - `[x]` **4.2 Two-Tier Zero-PII Local Geocoder (`src/atlas_risco/geocoder.py`)**
+    - `[x]` `4.2.1` Offline 8-digit CEP resolver with automatic minimum 150 m uncertainty buffer (`cep_centroid`) and `general_municipality_cep` guard.
+    - `[x]` `4.2.2` Optional street+number offline resolver via `geocodebr` (`pip install "atlas-risco-br[geocode]"`).
+  - `[x]` **4.3 Honest Coverage Caveats**
+    - `[x]` `4.3.1` Distinguish unmapped municipalities, pilot-covered cities, and CEP dispersion warnings explicitly in responses.
+
+- `[x]` **5.0 Dynamic Layer B: Live Alerts & Measured/Predicted Rainfall** *(GitHub Issue `#5`)*
+  - `[x]` **5.1 Local TTL File Cache & Offline Fallback (`src/atlas_risco/live/cache.py`)**
+    - `[x]` `5.1.1` Cache upstream responses in `~/.cache/atlas-risco-br/live/` with explicit `live`, `cached_fallback`, `stale_warning`, and `unavailable_offline` states.
+  - `[x]` **5.2 Agency Alert & Gauge Connectors**
+    - `[x]` `5.2.1` `inmet.py`: CAP alert polygons & IBGE `geocodes` from `apiprevmet3.inmet.gov.br/avisos/ativos`.
+    - `[x]` `5.2.2` `cemaden.py`: active alerts (`wsAlertas2`) + 24h rain gauge JSONP (`311_24.json`) with `>6h` `atualizado` staleness check.
+    - `[x]` `5.2.3` `inpe.py`: daily active fire hotspots CSV (`focos_diario_br_YYYYMMDD.csv`).
+  - `[x]` **5.3 Zero-PII Centroid Forecast & 3-State Classifier**
+    - `[x]` `5.3.1` `rain_forecast.py`: Open-Meteo 72h historical + 72h forecast precipitation (`mm`) queried strictly at municipality centroids (zero user PII sent over the network).
+    - `[x]` `5.3.2` `activation.py`: classify polygons into `baseline_structural`, `pluviometric_watch`, or `official_alert_active` while preserving structural non-pluvial hazards (`erosion_subsidence`, `dam_breach_zas`).
+
+- `[x]` **6.0 Click CLI (`risco`) & Stateless MCP v2 Server (`atlas-risco-mcp`)** *(GitHub Issue `#6`)*
+  - `[x]` **6.1 Click CLI (`src/atlas_risco/cli.py`)**
+    - `[x]` `6.1.1` Commands: `check`, `municipio`, `historico`, `exposicao`, `alertas`, `status`, `mapa`, `export-web` with `--json` & Portuguese safety banners.
+  - `[x]` **6.2 Stateless MCP v2 Server (`src/atlas_risco/mcp_server.py`)**
+    - `[x]` `6.2.1` Expose 6 read-only `MCPServer` tools (`mcp>=2.3.0`) with `ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True)`.
+
+- `[x]` **7.0 Interactive Web Browser Map (`risco mapa` & `risco export-web`)** *(GitHub Issue `#7`)*
+  - `[x]` **7.1 Threadpool Starlette/Uvicorn Server (`src/atlas_risco/web/server.py`)**
+    - `[x]` `7.1.1` Sync `def` API routes (`/api/bootstrap`, `/api/city/{id}`, `/api/live/{id}`, `/api/check`) running safely across AnyIO worker threads.
+  - `[x]` **7.2 Static Site Exporter (`src/atlas_risco/web/exporter.py`)**
+    - `[x]` `7.2.1` Generate GitHub/Cloudflare Pages bundle (`index.html`, `styles.css`, `app.js`, `.nojekyll`, `data/bootstrap.json`, per-city bundles).
+  - `[x]` **7.3 MapLibre GL JS Explorer (`src/atlas_risco/web/static/`)**
+    - `[x]` `7.3.1` Dual-mode client (`risco mapa` API or static `./data/*`) with 6-city switcher, CEP/lat-lon/map-click inspector, 24h rain simulation slider (`0–150 mm`), facility/dam/rain-gauge layers, and persistent `199 / 193 / 192` footer.
+
+- `[x]` **8.0 QA, LGPD Privacy Audit, Live Browser QA & `v0.1.0` Release** *(GitHub Issue `#8`)*
+  - `[x]` `8.1` Automated pytest suite across geometry/CRS, engine, Zero-PII geocoder, live/rain simulation, MCP v2, and CLI/web (`16 passed`).
+  - `[x]` `8.2` Clean `ruff check src tests` and live Chromium QA across all 6 pilot cities + 95 mm simulation slider.
+  - `[x]` `8.3` Commit & push `v0.1.0` (`7fbee05`), publish WBS issues `#1`–`#11`, and close `#1`–`#8`.
+
+---
+
+## Release 2: `v0.2.0` — Nationwide 27-UF Expansion & Automated Releases (In Progress)
+
+- `[~]` **9.0 Nationwide 27-UF Partitioned Pipeline & Snapshot Manager** *(GitHub Issue `#9`)*
+  - `[x]` **9.1 Single-UF Vectorized ETL Compiler (`src/atlas_risco/etl/build_uf.py`)**
+    - `[x]` `9.1.1` Add `tile_bbox()` envelope tiling (`<= 3 deg`) for safe ArcGIS pagination across large Brazilian states (`AM`, `PA`, `MT`, `MG`, `BA`).
+    - `[x]` `9.1.2` Compile per-state GeoParquet 1.1 packs into `states/<UF>/`: `hazard_polygons_<UF>.parquet`, `muni_stats_<UF>.parquet` (deduplicated Censo 2022 `ST_Union_Agg`), `critical_facilities_<UF>.parquet`, `dams_<UF>.parquet`, `cep_centroids_<UF>.parquet`, and `manifest.json`.
+    - `[x]` `9.1.3` Add `build_national_core()` to compile standalone national `municipalities_br.parquet` + `s2id_history_br.parquet` release artifacts.
+  - `[x]` **9.2 State Archive Packager, SHA-256 Verifier & GitHub Release Downloader (`src/atlas_risco/snapshots.py`)**
+    - `[x]` `9.2.1` Implement `package_uf_zip()` and safe atomic `install_uf_zip()` with full SHA-256 checksum validation and zip-slip protection.
+    - `[x]` `9.2.2` Implement `verify_uf_pack()`, `list_installed_uf_packs()`, and `download_uf_pack()` targeting GitHub Releases `data-v*`.
+  - `[x]` **9.3 Partition-Aware `AtlasEngine` & Multi-UF CEP Resolver (`engine.py`, `geocoder.py`, `constants.py`, `models.py`)**
+    - `[x]` `9.3.1` Auto-discover installed UF packs in `<data_dir>/states/<UF>` and `~/.local/share/atlas-risco-br/states/<UF>` (`ATLAS_RISCO_STATES_DIR`).
+    - `[x]` `9.3.2` Prefer installed UF packs seamlessly for any municipality (exposing `coverage_source = "uf_pack"`), falling back cleanly to `pilot_pack` or `municipal_only`.
+    - `[x]` `9.3.3` Scan all installed `cep_centroids_*.parquet` partitions transparently in `resolve_cep()`.
+  - `[x]` **9.4 `risco dados` CLI Subcommands (`src/atlas_risco/cli.py`)**
+    - `[x]` `9.4.1` `risco dados listar [--json]`
+    - `[x]` `9.4.2` `risco dados compilar-uf --uf <UF> [--out-dir ...] [--package-zip ...]`
+    - `[x]` `9.4.3` `risco dados instalar-zip <ZIP_PATH>`
+    - `[x]` `9.4.4` `risco dados baixar [--uf <UF> | --nacional] [--tag latest]`
+    - `[x]` `9.4.5` `risco dados verificar [--uf <UF>] [--json]`
+  - `[x]` **9.5 27-UF Matrix GitHub Actions Workflow (`.github/workflows/etl-snapshot.yml`)**
+    - `[x]` `9.5.1` Parameterized `prepare-matrix` (`ALL` or comma-separated UFs) + parallel 27-UF `build-uf-pack` matrix (`max-parallel: 5`, `fail-fast: false`).
+    - `[x]` `9.5.2` `publish-release` job generating `SHA256SUMS.txt` and publishing `uf-<UF>.zip` assets to GitHub Releases `data-vYYYY.MM.DD`.
+  - `[ ]` **9.6 Live Full-Brazil Validation & First Public `data-v*` Release**
+    - `[x]` `9.6.1` Verify `SE` (Sergipe, all 75 municipalities) live ETL compile, SHA-256 zip round-trip, and non-pilot CLI queries (`2800308` Aracaju/SE).
+    - `[ ]` `9.6.2` Execute full 27-UF GitHub Actions matrix run (`workflow_dispatch` `ufs=ALL`) and verify `risco dados baixar --uf <UF>` across all 27 states.
+
+- `[ ]` **10.0 PMTiles Nationwide Vector Tile Pyramid & DuckDB-Wasm Browser Mode** *(GitHub Issue `#10`)*
+  - `[ ]` **10.1 National Vector Tile Compilation**
+    - `[ ]` `10.1.1` Convert national `hazard_polygons` + `dams` + `critical_facilities` into multi-zoom Tippecanoe `atlas_risco_br.pmtiles`.
+  - `[ ]` **10.2 Zero-Backend Static Hosting via HTTP Range Requests**
+    - `[ ]` `10.2.1` Add `pmtiles` protocol adapter to `app.js` and configure Cloudflare R2 / GitHub Releases CORS distribution.
+  - `[ ]` **10.3 Client-Side DuckDB-Wasm Inspector**
+    - `[ ]` `10.3.1` Query remote GeoParquet `bbox` row groups directly from the browser for instant point/CEP checks across all 5,570 municipalities.
+  - `[ ]` **10.4 National Live-Rain Overlay Snapshot**
+    - `[ ]` `10.4.1` Publish compact national CEMADEN gauge + INMET warning GeoJSON every 15 min for live PMTiles dynamic styling.
+
+- `[ ]` **11.0 AdaptaBrasil MCTI Projections & DOU Current-Year S2iD Portarias** *(GitHub Issue `#11`)*
+  - `[ ]` **11.1 AdaptaBrasil MCTI API/Export Connector**
+    - `[ ]` `11.1.1` Ingest municipal climate-threat indices (`2030` / `2050` SSP2-4.5 & SSP5-8.5) into `municipalities_br.parquet`.
+  - `[ ]` **11.2 DOU SEDEC/MIDR Portaria Parser**
+    - `[ ]` `11.2.1` Parse current-year *Diário Oficial da União* recognition *Portarias* (`in.gov.br` open XML/JSON) to close the `s2id.mi.gov.br` geo-block lag.
+  - `[ ]` **11.3 Schema, CLI & Map Panel Exposure**
+    - `[ ]` `11.3.1` Extend `MunicipalityRiskProfile` and the web inspector drawer with 2030/2050 trend indicators and DOU recognition tags.

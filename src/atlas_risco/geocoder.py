@@ -78,17 +78,25 @@ def resolve_cep(
     con: duckdb.DuckDBPyConnection,
     data_dir: Path,
     cep: str,
+    *,
+    cep_files: list[Path] | None = None,
 ) -> ResolvedLocation:
     """Resolve 8-digit Brazilian CEP offline via local CNEFE 2022 CEP centroids."""
     clean_cep = normalize_cep(cep)
-    cep_pq = data_dir / "cep_centroids_pilot.parquet"
-    if not cep_pq.exists():
-        raise FileNotFoundError(f"Arquivo de CEPs não encontrado em {cep_pq}")
+    candidates = [
+        p for p in (cep_files if cep_files is not None else [data_dir / "cep_centroids_pilot.parquet"])
+        if p.exists()
+    ]
+    if not candidates:
+        raise FileNotFoundError(
+            f"Nenhum arquivo de CEPs encontrado (buscado em {data_dir})."
+        )
 
+    files_sql = ", ".join(f"'{p}'" for p in candidates)
     row = con.execute(
         f"""
         SELECT cep, code_muni, name_muni, uf, lon, lat, spread_radius_m, address_count, is_general_cep, h3_r7
-        FROM read_parquet('{cep_pq}')
+        FROM read_parquet([{files_sql}], union_by_name=true)
         WHERE cep = ?
         LIMIT 1
         """,
@@ -97,8 +105,8 @@ def resolve_cep(
 
     if row is None:
         raise LookupError(
-            f"CEP {clean_cep[:5]}-{clean_cep[5:]} não encontrado na base piloto local (CNEFE 2022). "
-            "No v0.1, o índice offline de CEPs cobre os 6 municípios piloto; informe --lat/--lon para outros locais."
+            f"CEP {clean_cep[:5]}-{clean_cep[5:]} não encontrado nos pacotes locais instalados (CNEFE 2022). "
+            "Baixe o pacote do estado com `risco dados baixar --uf <UF>` ou informe --lat/--lon."
         )
 
     _, code_muni, name_muni, uf, lon, lat, spread_m, addr_count, is_general, h3_r7 = row

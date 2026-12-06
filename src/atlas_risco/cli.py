@@ -18,10 +18,11 @@ def _echo_json(model: Any) -> None:
 
 @click.group(help="atlas-risco-br: Motor local-first de risco climático e desastres no Brasil.")
 @click.option("--data-dir", type=click.Path(path_type=Path), default=None, help="Diretório do pacote GeoParquet.")
+@click.option("--states-dir", type=click.Path(path_type=Path), default=None, help="Diretório dos pacotes estaduais (states/<UF>).")
 @click.pass_context
-def main(ctx: click.Context, data_dir: Path | None) -> None:
+def main(ctx: click.Context, data_dir: Path | None, states_dir: Path | None) -> None:
     ctx.ensure_object(dict)
-    ctx.obj["engine"] = AtlasEngine(data_dir=data_dir)
+    ctx.obj["engine"] = AtlasEngine(data_dir=data_dir, states_dir=states_dir)
 
 
 @main.command("check")
@@ -279,6 +280,13 @@ def status_cmd(ctx: click.Context, as_json: bool) -> None:
     for f in res.files:
         mb = round(f.size_bytes / 1_048_576, 2)
         click.echo(f"  - {f.filename:34s} | ok={f.exists} | {mb:.2f} MB | linhas={f.row_count}")
+    if res.installed_uf_packs:
+        click.echo(f"\nPacotes estaduais instalados ({len(res.installed_uf_packs)}):")
+        for p in res.installed_uf_packs:
+            click.echo(
+                f"  - UF={p['uf']} | {p.get('municipality_count', '?')} municípios | "
+                f"{p.get('total_size_mb', '?')} MB | {p.get('hazard_rows', 0)} polígonos | {p['path']}"
+            )
 
 
 @main.command("mapa")
@@ -306,3 +314,151 @@ def export_web_cmd(ctx: click.Context, out_dir: Path, refresh_live: bool) -> Non
     engine: AtlasEngine = ctx.obj["engine"]
     summary = export_static_site(engine, out_dir=out_dir, refresh_live=refresh_live)
     click.echo(json.dumps(summary, ensure_ascii=False, indent=2))
+
+
+@main.group("dados", help="Gerenciamento de pacotes GeoParquet estaduais (27 UFs) e snapshots.")
+def dados_group() -> None:
+    pass
+
+
+@dados_group.command("listar")
+@click.option("--json", "as_json", is_flag=True)
+@click.pass_context
+def dados_listar_cmd(ctx: click.Context, as_json: bool) -> None:
+    """Lista pacotes estaduais (states/<UF>) instalados localmente."""
+    from atlas_risco.snapshots import list_installed_uf_packs
+
+    engine: AtlasEngine = ctx.obj["engine"]
+    roots = engine._state_roots()
+    packs = list_installed_uf_packs(roots)
+    if as_json:
+        click.echo(json.dumps({"state_roots": [str(r) for r in roots], "packs": packs}, ensure_ascii=False, indent=2))
+        return
+    click.echo(f"Diretórios pesquisados: {', '.join(str(r) for r in roots)}")
+    if not packs:
+        click.echo("Nenhum pacote estadual UF instalado. Use `risco dados baixar --uf <UF>` ou `risco dados compilar-uf --uf <UF>`.")
+        return
+    for p in packs:
+        click.echo(
+            f"  - {p['uf']} | munis={p.get('municipality_count')} | polígonos={p.get('hazard_rows')} "
+            f"| {p.get('total_size_mb')} MB | {p['path']}"
+        )
+
+
+@dados_group.command("compilar-uf")
+@click.option("--uf", required=True, help="Sigla da UF (ex.: SE, ES, RS, SP).")
+@click.option("--out-dir", type=click.Path(path_type=Path), default=None, help="Diretório raiz de estados.")
+@click.option("--cache-dir", type=click.Path(path_type=Path), default=Path("/tmp/atlas_risco_etl_cache"))
+@click.option("--package-zip", type=click.Path(path_type=Path), default=None, help="Empacotar zip uf-<UF>.zip.")
+@click.option("--no-susceptibility", is_flag=True, help="Omitir cartas de suscetibilidade SGB (pacote mais compacto).")
+@click.pass_context
+def dados_compilar_uf_cmd(
+    ctx: click.Context,
+    uf: str,
+    out_dir: Path | None,
+    cache_dir: Path,
+    package_zip: Path | None,
+    no_susceptibility: bool,
+) -> None:
+    """Compila dados oficiais primários de uma UF completa para GeoParquet 1.1."""
+    from atlas_risco.constants import resolve_states_dir
+    from atlas_risco.etl.build_uf import build_uf
+    from atlas_risco.snapshots import package_uf_zip
+
+    engine: AtlasEngine = ctx.obj["engine"]
+    target_out = out_dir or engine._explicit_states_dir or resolve_states_dir()
+    try:
+        manifest = build_uf(
+            uf,
+            target_out,
+            cache_dir,
+            include_susceptibility=not no_susceptibility,
+        )
+        if package_zip is not None:
+            manifest["package_zip"] = package_uf_zip(target_out / uf.strip().upper(), package_zip)
+    except Exception as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(json.dumps(manifest, ensure_ascii=False, indent=2))
+
+
+@dados_group.command("instalar-zip")
+@click.argument("zip_path", type=click.Path(path_type=Path, exists=True))
+@click.option("--states-dir", type=click.Path(path_type=Path), default=None)
+@click.pass_context
+def dados_instalar_zip_cmd(
+    ctx: click.Context, zip_path: Path, states_dir: Path | None
+) -> None:
+    """Extrai e valida SHA-256 de um arquivo uf-<UF>.zip localmente."""
+    from atlas_risco.constants import resolve_states_dir
+    from atlas_risco.snapshots import install_uf_zip
+
+    engine: AtlasEngine = ctx.obj["engine"]
+    target_states = states_dir or engine._explicit_states_dir or resolve_states_dir()
+    try:
+        res = install_uf_zip(zip_path, target_states)
+    except Exception as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(json.dumps(res, ensure_ascii=False, indent=2))
+
+
+@dados_group.command("baixar")
+@click.option("--uf", type=str, default=None, help="Sigla da UF a baixar do GitHub Releases.")
+@click.option("--nacional", is_flag=True, help="Baixar/atualizar núcleo nacional (5.570 municípios + S2iD).")
+@click.option("--tag", type=str, default="latest", show_default=True)
+@click.option("--repo", type=str, default="vstiago/atlas-risco-br", show_default=True)
+@click.pass_context
+def dados_baixar_cmd(
+    ctx: click.Context,
+    uf: str | None,
+    nacional: bool,
+    tag: str,
+    repo: str,
+) -> None:
+    """Baixa pacotes GeoParquet pré-compilados (uf-<UF>.zip ou nacional) do GitHub Releases."""
+    from atlas_risco.constants import ALL_UFS, resolve_states_dir
+    from atlas_risco.snapshots import download_uf_pack
+
+    engine: AtlasEngine = ctx.obj["engine"]
+    target_states = engine._explicit_states_dir or resolve_states_dir()
+    if not uf and not nacional:
+        raise click.ClickException("Informe --uf <SIGLA> ou --nacional.")
+
+    results: list[dict[str, Any]] = []
+    ufs_to_pull = list(ALL_UFS) if nacional and not uf else ([uf.strip().upper()] if uf else [])
+    for target_uf in ufs_to_pull:
+        try:
+            results.append(download_uf_pack(target_uf, target_states, repo=repo, tag=tag))
+        except Exception as exc:
+            raise click.ClickException(str(exc)) from exc
+    click.echo(json.dumps({"downloaded": results}, ensure_ascii=False, indent=2))
+
+
+@dados_group.command("verificar")
+@click.option("--uf", type=str, default=None, help="Sigla da UF específica (opcional).")
+@click.option("--json", "as_json", is_flag=True)
+@click.pass_context
+def dados_verificar_cmd(ctx: click.Context, uf: str | None, as_json: bool) -> None:
+    """Verifica integridade SHA-256 dos pacotes estaduais instalados."""
+    from atlas_risco.snapshots import list_installed_uf_packs, verify_uf_pack
+
+    engine: AtlasEngine = ctx.obj["engine"]
+    roots = engine._state_roots()
+    if uf:
+        uf_dir = engine._find_uf_dir(uf)
+        if uf_dir is None:
+            raise click.ClickException(f"Pacote UF '{uf.upper()}' não encontrado em {roots}.")
+        reports = [verify_uf_pack(uf_dir)]
+    else:
+        packs = list_installed_uf_packs(roots)
+        reports = [verify_uf_pack(Path(str(p["path"]))) for p in packs]
+
+    if as_json:
+        click.echo(json.dumps({"verified": reports}, ensure_ascii=False, indent=2))
+        return
+    if not reports:
+        click.echo("Nenhum pacote estadual encontrado para verificar.")
+        return
+    for r in reports:
+        click.echo(f"UF={r['uf']} | valid={r['valid']} | snapshot={r.get('snapshot_tag')} | {r['path']}")
+        if not r["valid"]:
+            raise click.ClickException(f"Falha na verificação SHA-256 para UF={r['uf']}.")

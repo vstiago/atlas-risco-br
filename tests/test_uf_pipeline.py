@@ -1,0 +1,250 @@
+"""Tests for per-UF state partitioning, SHA-256 zip packaging, engine discovery, and `risco dados` CLI."""
+
+from __future__ import annotations
+
+import json
+import zipfile
+from pathlib import Path
+
+import duckdb
+import pytest
+from click.testing import CliRunner
+
+from atlas_risco.cli import main as cli_main
+from atlas_risco.engine import AtlasEngine
+from atlas_risco.etl.build_uf import tile_bbox
+from atlas_risco.snapshots import (
+    install_uf_zip,
+    list_installed_uf_packs,
+    package_uf_zip,
+    sha256_file,
+    verify_uf_pack,
+)
+
+
+def _write_synthetic_se_pack(uf_dir: Path) -> None:
+    """Create a minimal valid GeoParquet pack for UF=SE centered on Aracaju (2800308)."""
+    uf_dir.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect(":memory:")
+    con.execute("INSTALL spatial; LOAD spatial;")
+
+    haz_pq = uf_dir / "hazard_polygons_SE.parquet"
+    con.execute(
+        f"""
+        COPY (
+            SELECT
+                'SGB_SE_ARACAJU_1' AS polygon_id,
+                2800308 AS code_muni,
+                'Aracaju' AS name_muni,
+                'SE' AS uf,
+                'SGB_RISCO_GEOLOGICO' AS source_id,
+                'Serviço Geológico do Brasil (SGB/CPRM)' AS source_agency,
+                '2024-05-01' AS survey_date,
+                'flood' AS hazard_category,
+                '1.2.1.0.0' AS cobrade_code,
+                'R4_very_high' AS risk_tier,
+                'Zona Norte — Aracaju' AS sector_locality,
+                420 AS surveyed_people_exposed,
+                NULL::INTEGER AS bater2010_people,
+                480 AS censo2022_est_pop_exposed,
+                160 AS censo2022_est_dom_exposed,
+                'Drenagem urbana prioritária' AS recommended_interventions,
+                {{'xmin': -37.09, 'ymin': -10.95, 'xmax': -37.05, 'ymax': -10.90}} AS bbox,
+                ST_GeomFromText('POLYGON((-37.09 -10.95, -37.05 -10.95, -37.05 -10.90, -37.09 -10.90, -37.09 -10.95))') AS geom
+        ) TO '{haz_pq}' (FORMAT PARQUET, COMPRESSION ZSTD)
+        """
+    )
+
+    stats_pq = uf_dir / "muni_stats_SE.parquet"
+    con.execute(
+        f"""
+        COPY (
+            SELECT
+                2800308 AS code_muni,
+                'Aracaju' AS name_muni,
+                'SE' AS uf,
+                TRUE AS has_sgb_mapping,
+                TRUE AS has_bater_mapping,
+                602757 AS censo_2022_population,
+                235000 AS censo_2022_households,
+                480 AS est_pop_high_risk,
+                160 AS est_dom_high_risk
+        ) TO '{stats_pq}' (FORMAT PARQUET, COMPRESSION ZSTD)
+        """
+    )
+
+    fac_pq = uf_dir / "critical_facilities_SE.parquet"
+    con.execute(
+        f"""
+        COPY (
+            SELECT
+                'CNES_28001' AS facility_id,
+                2800308 AS code_muni,
+                'Aracaju' AS name_muni,
+                'SE' AS uf,
+                'hospital_upa' AS facility_type,
+                'Hospital Zona Norte SE' AS name,
+                -37.07 AS lon,
+                -10.925 AS lat,
+                ['flood']::VARCHAR[] AS intersecting_hazard_categories,
+                'R4_very_high' AS highest_risk_tier,
+                TRUE AS in_high_risk_polygon,
+                0.0 AS distance_to_nearest_r3_r4_m,
+                {{'xmin': -37.07, 'ymin': -10.925, 'xmax': -37.07, 'ymax': -10.925}} AS bbox,
+                ST_Point(-37.07, -10.925) AS geom
+        ) TO '{fac_pq}' (FORMAT PARQUET, COMPRESSION ZSTD)
+        """
+    )
+
+    dams_pq = uf_dir / "dams_SE.parquet"
+    con.execute(
+        f"""
+        COPY (
+            SELECT
+                'SNISB_SE_1' AS dam_id,
+                2800308 AS code_muni,
+                'SE' AS uf,
+                'Barragem Poxim Teste' AS name,
+                'Abastecimento' AS purpose,
+                'Médio' AS risk_category_cri,
+                'Alto' AS potential_damage_dpa,
+                FALSE AS has_public_breach_polygon,
+                'ANA_SNISB' AS source_id,
+                'Agência Nacional de Águas (ANA / SNISB)' AS source_agency,
+                -37.15 AS lon,
+                -10.91 AS lat,
+                {{'xmin': -37.15, 'ymin': -10.91, 'xmax': -37.15, 'ymax': -10.91}} AS bbox,
+                ST_Point(-37.15, -10.91) AS geom
+        ) TO '{dams_pq}' (FORMAT PARQUET, COMPRESSION ZSTD)
+        """
+    )
+
+    cep_pq = uf_dir / "cep_centroids_SE.parquet"
+    con.execute(
+        f"""
+        COPY (
+            SELECT
+                '49010000' AS cep,
+                2800308 AS code_muni,
+                'Aracaju' AS name_muni,
+                'SE' AS uf,
+                -37.07 AS lon,
+                -10.925 AS lat,
+                80.0 AS spread_radius_m,
+                25 AS address_count,
+                FALSE AS is_general_cep,
+                '8775e1c00ffffff' AS h3_r7
+        ) TO '{cep_pq}' (FORMAT PARQUET, COMPRESSION ZSTD)
+        """
+    )
+
+    files_meta = {}
+    total_bytes = 0
+    for fn in (
+        "hazard_polygons_SE.parquet",
+        "muni_stats_SE.parquet",
+        "critical_facilities_SE.parquet",
+        "dams_SE.parquet",
+        "cep_centroids_SE.parquet",
+    ):
+        p = uf_dir / fn
+        total_bytes += p.stat().st_size
+        rc = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{p}')").fetchone()[0])
+        files_meta[fn] = {
+            "size_bytes": p.stat().st_size,
+            "size_mb": round(p.stat().st_size / 1_048_576, 3),
+            "row_count": rc,
+            "sha256": sha256_file(p),
+        }
+
+    manifest = {
+        "schema_version": "0.2.0",
+        "geoparquet_version": "1.1.0",
+        "crs": "OGC:CRS84",
+        "uf": "SE",
+        "municipality_count": 75,
+        "include_susceptibility": True,
+        "snapshot_tag": "data-v2026.12.06",
+        "built_at_utc": "2026-12-06T12:00:00+00:00",
+        "total_size_mb": round(total_bytes / 1_048_576, 3),
+        "files": files_meta,
+    }
+    (uf_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+
+def test_tile_bbox_bounds() -> None:
+    tiles = tile_bbox((-73.9, -11.2, -66.5, -7.1), max_span_deg=3.0)
+    assert len(tiles) == 6
+    for xmin, ymin, xmax, ymax in tiles:
+        assert xmax - xmin <= 3.01
+        assert ymax - ymin <= 3.01
+
+
+def test_uf_pack_packaging_verification_engine_and_cli(
+    pilot_data_dir: Path, tmp_path: Path
+) -> None:
+    build_root = tmp_path / "build_states"
+    _write_synthetic_se_pack(build_root / "SE")
+
+    # Package & install atomically
+    zip_path = tmp_path / "uf-SE.zip"
+    pkg_info = package_uf_zip(build_root / "SE", zip_path)
+    assert pkg_info["size_bytes"] > 0
+
+    install_root = tmp_path / "installed_states"
+    installed = install_uf_zip(zip_path, install_root)
+    assert installed["valid"] is True
+    assert installed["uf"] == "SE"
+
+    packs = list_installed_uf_packs([install_root])
+    assert len(packs) == 1
+    assert packs[0]["uf"] == "SE"
+
+    # Point engine to pilot_data_dir (for municipalities_br & s2id) + isolated install_root
+    eng = AtlasEngine(data_dir=pilot_data_dir, states_dir=install_root)
+    prof = eng.get_municipality_risk_profile(2800308)
+    assert prof.coverage_source == "uf_pack"
+    assert prof.censo_2022_population == 602757
+    assert prof.hazard_polygon_count == 1
+    assert "não integra o pacote vetorial piloto" not in prof.coverage_caveat
+
+    exp = eng.get_critical_exposure(2800308)
+    assert len(exp.facilities_inside_risk_areas) == 1
+    assert exp.facilities_inside_risk_areas[0].name == "Hospital Zona Norte SE"
+
+    chk = eng.check_location_risk(cep="49010-000", offline=True)
+    assert chk.resolved_location.code_muni == 2800308
+    assert chk.in_mapped_high_risk_area is True
+    assert chk.highest_structural_risk == "R4_very_high"
+    assert len(chk.nearby_high_dpa_dams) == 1
+
+    status = eng.get_dataset_status()
+    assert any(p["uf"] == "SE" for p in status.installed_uf_packs)
+
+    # CLI commands against custom --states-dir
+    runner = CliRunner()
+    res_list = runner.invoke(
+        cli_main,
+        ["--data-dir", str(pilot_data_dir), "--states-dir", str(install_root), "dados", "listar", "--json"],
+    )
+    assert res_list.exit_code == 0
+    assert '"uf": "SE"' in res_list.output
+
+    res_ver = runner.invoke(
+        cli_main,
+        ["--data-dir", str(pilot_data_dir), "--states-dir", str(install_root), "dados", "verificar", "--uf", "SE", "--json"],
+    )
+    assert res_ver.exit_code == 0
+    assert '"valid": true' in res_ver.output
+
+    # Tampering check: corrupting a file must fail verify_uf_pack
+    (install_root / "SE" / "cep_centroids_SE.parquet").write_bytes(b"corrupted")
+    bad_ver = verify_uf_pack(install_root / "SE")
+    assert bad_ver["valid"] is False
+
+    # Zip-slip guard check
+    bad_zip = tmp_path / "evil.zip"
+    with zipfile.ZipFile(bad_zip, "w") as zf:
+        zf.writestr("../escape.txt", "bad")
+    with pytest.raises(ValueError, match="insegura"):
+        install_uf_zip(bad_zip, install_root)

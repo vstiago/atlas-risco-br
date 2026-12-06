@@ -102,6 +102,12 @@ PILOT_MUNICIPALITIES: Final[dict[int, dict[str, str | float]]] = {
 
 PILOT_CODES: Final[tuple[int, ...]] = tuple(PILOT_MUNICIPALITIES.keys())
 PILOT_UFS: Final[tuple[str, ...]] = ("RS", "RJ", "SP", "PE", "AL", "MG")
+ALL_UFS: Final[tuple[str, ...]] = (
+    "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO",
+    "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR",
+    "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
+)
+DEFAULT_GITHUB_REPO: Final[str] = "vstiago/atlas-risco-br"
 
 DEFAULT_BROWSER_UA: Final[str] = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -177,6 +183,16 @@ def resolve_data_dir(explicit: str | Path | None = None) -> Path:
         if (cand / "manifest.json").exists() or (cand / "municipalities_br.parquet").exists():
             return cand
     return repo_pilot
+
+
+def resolve_states_dir(explicit_states_dir: str | Path | None = None) -> Path:
+    """Locate default directory storing downloaded/compiled per-UF GeoParquet partitions."""
+    if explicit_states_dir is not None:
+        return Path(explicit_states_dir)
+    env_dir = os.environ.get("ATLAS_RISCO_STATES_DIR")
+    if env_dir:
+        return Path(env_dir)
+    return Path.home() / ".local" / "share" / "atlas-risco-br" / "states"
 
 
 def is_offline_mode(offline_flag: bool = False) -> bool:
