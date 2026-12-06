@@ -47,16 +47,41 @@ jobs:
         env:
           INPUT_UFS: ${{ github.event.inputs.ufs || 'ALL' }}
 
+  build-national-core:
+    needs: prepare-matrix
+    if: github.event_name == 'schedule' || (github.event.inputs.ufs || 'ALL') == 'ALL'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install ETL dependencies
+        run: uv sync --extra etl
+      - name: Compile National Core (municipalities_br + s2id_history_br)
+        run: |
+          mkdir -p dist national_build
+          uv run python -u -m atlas_risco.etl.build_uf \
+            --national-core \
+            --out-dir national_build \
+            --package-zip dist/national-core.zip \
+            --snapshot-tag "${{ needs.prepare-matrix.outputs.snapshot_tag }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: uf-pack-NATIONAL
+          path: dist/national-core.zip
+          retention-days: 14
+
   build-uf-pack:
     needs: prepare-matrix
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: 5
+      max-parallel: 6
       matrix:
         uf: ${{ fromJson(needs.prepare-matrix.outputs.ufs_json) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
@@ -70,27 +95,35 @@ jobs:
             --out-dir states_build \
             --package-zip "dist/uf-${{ matrix.uf }}.zip" \
             --snapshot-tag "${{ needs.prepare-matrix.outputs.snapshot_tag }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: uf-pack-${{ matrix.uf }}
           path: dist/uf-${{ matrix.uf }}.zip
           retention-days: 14
 
   publish-release:
-    needs: [prepare-matrix, build-uf-pack]
+    needs: [prepare-matrix, build-uf-pack, build-national-core]
     if: always() && (github.event_name == 'schedule' || github.event.inputs.publish_release == 'true')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: uf-pack-*
           merge-multiple: true
           path: release_assets
-      - name: Generate SHA256SUMS.txt
+      - name: Merge existing release zips & generate SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-matrix.outputs.snapshot_tag }}
         run: |
+          mkdir -p release_assets existing_assets
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release download "$TAG" --pattern '*.zip' --dir existing_assets || true
+            cp -n existing_assets/*.zip release_assets/ || true
+          fi
           cd release_assets
           ls -lh
-          sha256sum uf-*.zip > SHA256SUMS.txt
+          sha256sum *.zip > SHA256SUMS.txt
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -101,5 +134,5 @@ jobs:
           else
             gh release create "$TAG" release_assets/* \
               --title "Atlas Risco BR — Nationwide GeoParquet 1.1 Snapshot ($TAG)" \
-              --notes "Per-UF GeoParquet 1.1 snapshots (SGB R3/R4 + Suscetibilidade + BATER + ANA + ANM + Censo 2022 + CNES + INEP + CNEFE CEPs). Install a state locally with \`risco dados baixar --uf <UF>\`."
+              --notes "Per-UF GeoParquet 1.1 snapshots (SGB R3/R4 + Suscetibilidade + BATER + ANA + ANM + Censo 2022 + CNES + INEP + CNEFE CEPs) + national-core.zip. Install any state locally with \`risco dados baixar --uf <UF>\`."
           fi

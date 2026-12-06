@@ -7,6 +7,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import csv
 import hashlib
 import html
@@ -87,8 +88,13 @@ def _upgrade_to_geoparquet_1_1(parquet_path: Path) -> None:
     meta = dict(table.schema.metadata or {})
     raw_geo = meta.get(b"geo")
     if not raw_geo:
-        raise ValueError(f"Missing GeoParquet 'geo' metadata in {parquet_path}")
-    geo = json.loads(raw_geo.decode("utf-8"))
+        geo: dict[str, Any] = {
+            "version": "1.1.0",
+            "primary_column": "geom",
+            "columns": {"geom": {"encoding": "WKB", "geometry_types": []}},
+        }
+    else:
+        geo = json.loads(raw_geo.decode("utf-8"))
     geo["version"] = "1.1.0"
     primary = geo.get("primary_column", "geom")
     col_meta = geo.setdefault("columns", {}).setdefault(primary, {})
@@ -176,7 +182,7 @@ def _fetch_arcgis_geojson(
             )
         url = f"{layer_url}/query?{urllib.parse.urlencode(params)}"
         payload = fetch_json(
-            url, timeout=45.0, retries=3, include_anm_sectigo=include_anm_sectigo
+            url, timeout=60.0, retries=3, include_anm_sectigo=include_anm_sectigo
         )
         if "error" in payload:
             raise RuntimeError(f"ArcGIS error at {layer_url}: {payload['error']}")
@@ -272,7 +278,7 @@ def _fetch_anm_breach_kmz_features(
     *,
     cache_key: str = "pilot",
 ) -> list[dict[str, Any]]:
-    """Fetch ANM dam-breach vector polygons via f=kmz in small OID batches (cached)."""
+    """Fetch ANM dam-breach vector polygons via f=kmz in small concurrent OID batches (cached)."""
     cache_file = cache_dir / f"anm_breach_{cache_key}_kmz.json"
     if cache_file.exists() and cache_file.stat().st_size > 10:
         return list(json.loads(cache_file.read_text(encoding="utf-8")))
@@ -288,9 +294,9 @@ def _fetch_anm_breach_kmz_features(
                 oids.add(int(oid))
 
     sorted_oids = sorted(oids)
-    features: list[dict[str, Any]] = []
-    for i in range(0, len(sorted_oids), 4):
-        batch = sorted_oids[i : i + 4]
+    batches = [sorted_oids[i : i + 5] for i in range(0, len(sorted_oids), 5)]
+
+    def _fetch_batch(batch: list[int]) -> list[dict[str, Any]]:
         try:
             url = (
                 f"{ANM_BREACH_LAYER}/query?"
@@ -298,28 +304,39 @@ def _fetch_anm_breach_kmz_features(
                     {
                         "objectIds": ",".join(str(x) for x in batch),
                         "outFields": "OBJECTID,IDBarragem,Barragem,Zona,Empreend,ModFalha,Data",
-                        "maxAllowableOffset": "0.00005",
+                        "maxAllowableOffset": "0.00008",
                         "f": "kmz",
                     }
                 )
             )
-            kmz_bytes = fetch_bytes(url, timeout=45.0, retries=2, include_anm_sectigo=True)
-            features.extend(_parse_anm_kmz_placemarks(kmz_bytes))
+            kmz_bytes = fetch_bytes(url, timeout=60.0, retries=2, include_anm_sectigo=True)
+            return _parse_anm_kmz_placemarks(kmz_bytes)
         except Exception:
+            out_batch: list[dict[str, Any]] = []
             for single_oid in batch:
-                url = (
-                    f"{ANM_BREACH_LAYER}/query?"
-                    + urllib.parse.urlencode(
-                        {
-                            "objectIds": str(single_oid),
-                            "outFields": "OBJECTID,IDBarragem,Barragem,Zona,Empreend,ModFalha,Data",
-                            "maxAllowableOffset": "0.0001",
-                            "f": "kmz",
-                        }
+                try:
+                    url = (
+                        f"{ANM_BREACH_LAYER}/query?"
+                        + urllib.parse.urlencode(
+                            {
+                                "objectIds": str(single_oid),
+                                "outFields": "OBJECTID,IDBarragem,Barragem,Zona,Empreend,ModFalha,Data",
+                                "maxAllowableOffset": "0.0001",
+                                "f": "kmz",
+                            }
+                        )
                     )
-                )
-                kmz_bytes = fetch_bytes(url, timeout=60.0, retries=2, include_anm_sectigo=True)
-                features.extend(_parse_anm_kmz_placemarks(kmz_bytes))
+                    kmz_bytes = fetch_bytes(url, timeout=60.0, retries=2, include_anm_sectigo=True)
+                    out_batch.extend(_parse_anm_kmz_placemarks(kmz_bytes))
+                except Exception as exc:
+                    print(f"   Warning: ANM KMZ OID {single_oid} skipped ({exc})")
+            return out_batch
+
+    features: list[dict[str, Any]] = []
+    if batches:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+            for batch_res in pool.map(_fetch_batch, batches):
+                features.extend(batch_res)
 
     cache_file.write_text(json.dumps(features, ensure_ascii=False), encoding="utf-8")
     return features

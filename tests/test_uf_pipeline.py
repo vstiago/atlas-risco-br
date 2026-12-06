@@ -248,3 +248,25 @@ def test_uf_pack_packaging_verification_engine_and_cli(
         zf.writestr("../escape.txt", "bad")
     with pytest.raises(ValueError, match="insegura"):
         install_uf_zip(bad_zip, install_root)
+
+
+def test_zero_row_geoparquet_1_1_upgrade(tmp_path: Path) -> None:
+    from atlas_risco.etl.build_pilot import _upgrade_to_geoparquet_1_1
+
+    con = duckdb.connect(":memory:")
+    con.execute("INSTALL spatial; LOAD spatial;")
+    empty_pq = tmp_path / "empty_geo.parquet"
+    con.execute(
+        "CREATE TABLE empty_g (id VARCHAR, bbox STRUCT(xmin DOUBLE, ymin DOUBLE, xmax DOUBLE, ymax DOUBLE), geom GEOMETRY)"
+    )
+    con.execute(f"COPY (SELECT * FROM empty_g) TO '{empty_pq}' (FORMAT PARQUET, COMPRESSION ZSTD)")
+    _upgrade_to_geoparquet_1_1(empty_pq)
+
+    import pyarrow.parquet as pq
+
+    meta = pq.read_table(empty_pq).schema.metadata or {}
+    assert b"geo" in meta
+    geo = json.loads(meta[b"geo"].decode("utf-8"))
+    assert geo["version"] == "1.1.0"
+    assert geo["columns"]["geom"]["covering"]["bbox"]["xmin"] == ["bbox", "xmin"]
+

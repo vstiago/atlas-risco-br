@@ -566,18 +566,18 @@ def build_uf(
 
         print(f"[{uf_norm} 5/6] Downloading Censo 2022 {uf_norm} GeoPackage & computing exposure...")
         gpkg_url = f"{IBGE_CENSO2022_GPKG_BASE}/{uf_norm}/{uf_norm}_setores_CD2022.gpkg"
-        gpkg_path = download_file(gpkg_url, cache_dir / f"{uf_norm}_setores_CD2022.gpkg", timeout=300.0)
+        gpkg_path = download_file(gpkg_url, cache_dir / f"{uf_norm}_setores_CD2022.gpkg", timeout=480.0)
         con.execute(
             f"""
             CREATE TABLE censo_tracts_uf AS
             SELECT
                 s.CD_SETOR AS cd_setor,
-                CAST(s.CD_MUN AS INTEGER) AS code_muni,
-                COALESCE(CAST(s.v0001 AS DOUBLE), 0.0) AS v0001,
-                COALESCE(CAST(s.v0002 AS DOUBLE), 0.0) AS v0002,
+                TRY_CAST(s.CD_MUN AS INTEGER) AS code_muni,
+                COALESCE(TRY_CAST(s.v0001 AS DOUBLE), 0.0) AS v0001,
+                COALESCE(TRY_CAST(s.v0002 AS DOUBLE), 0.0) AS v0002,
                 ST_Transform(ST_MakeValid(s.geom), 'EPSG:4674', 'EPSG:5880', always_xy := true) AS geom_5880
             FROM ST_Read('{gpkg_path}') s
-            JOIN uf_munis m ON CAST(s.CD_MUN AS INTEGER) = m.code_muni
+            JOIN uf_munis m ON TRY_CAST(s.CD_MUN AS INTEGER) = m.code_muni
             """
         )
 
@@ -690,7 +690,7 @@ def build_uf(
             CREATE TABLE facilities_stage AS
             SELECT
                 'CNES_' || CAST(co_cnes AS VARCHAR) AS facility_id,
-                CAST(code_muni AS INTEGER) AS code_muni,
+                TRY_CAST(code_muni AS INTEGER) AS code_muni,
                 name_muni,
                 abbrev_state AS uf,
                 CASE
@@ -701,12 +701,13 @@ def build_uf(
                 ST_GeomFromWKB(ST_AsWKB(geometry)) AS geom
             FROM read_parquet('{health_raw}')
             WHERE abbrev_state = '{uf_norm}'
+              AND TRY_CAST(code_muni AS INTEGER) IS NOT NULL
               AND tp_unidade IN (1, 2, 5, 7, 15, 20, 21, 73)
               AND geometry IS NOT NULL
             UNION ALL
             SELECT
-                'INEP_' || CAST(CAST(code_school AS BIGINT) AS VARCHAR) AS facility_id,
-                CAST(code_muni AS INTEGER) AS code_muni,
+                'INEP_' || CAST(TRY_CAST(code_school AS BIGINT) AS VARCHAR) AS facility_id,
+                TRY_CAST(code_muni AS INTEGER) AS code_muni,
                 name_muni,
                 abbrev_state AS uf,
                 'school' AS facility_type,
@@ -714,6 +715,8 @@ def build_uf(
                 ST_GeomFromWKB(ST_AsWKB(geometry)) AS geom
             FROM read_parquet('{schools_raw}')
             WHERE abbrev_state = '{uf_norm}'
+              AND TRY_CAST(code_muni AS INTEGER) IS NOT NULL
+              AND TRY_CAST(code_school AS BIGINT) IS NOT NULL
               AND COALESCE(tp_situacao_funcionamento, 1) = 1
               AND geometry IS NOT NULL
             """
@@ -903,20 +906,22 @@ def build_uf(
             CREATE TABLE cep_stage AS
             SELECT
                 LPAD(REGEXP_REPLACE(CAST(cep AS VARCHAR), '[^0-9]', '', 'g'), 8, '0') AS cep,
-                CAST(code_muni AS INTEGER) AS code_muni,
+                TRY_CAST(code_muni AS INTEGER) AS code_muni,
                 municipio AS name_muni,
                 estado AS uf,
-                CAST(lon AS DOUBLE) AS lon,
-                CAST(lat AS DOUBLE) AS lat,
-                COALESCE(CAST(desvio_metros AS DOUBLE), 150.0) AS spread_radius_m,
-                COALESCE(CAST(n_casos AS INTEGER), 1) AS address_count,
+                TRY_CAST(lon AS DOUBLE) AS lon,
+                TRY_CAST(lat AS DOUBLE) AS lat,
+                COALESCE(TRY_CAST(desvio_metros AS DOUBLE), 150.0) AS spread_radius_m,
+                COALESCE(TRY_CAST(n_casos AS INTEGER), 1) AS address_count,
                 (
                     LPAD(REGEXP_REPLACE(CAST(cep AS VARCHAR), '[^0-9]', '', 'g'), 8, '0') LIKE '%000'
-                    OR COALESCE(CAST(desvio_metros AS DOUBLE), 0.0) >= 1500.0
+                    OR COALESCE(TRY_CAST(desvio_metros AS DOUBLE), 0.0) >= 1500.0
                 ) AS is_general_cep
             FROM read_parquet('{cep_raw}')
             WHERE estado = '{uf_norm}'
-              AND lon IS NOT NULL AND lat IS NOT NULL
+              AND TRY_CAST(code_muni AS INTEGER) IS NOT NULL
+              AND TRY_CAST(lon AS DOUBLE) IS NOT NULL
+              AND TRY_CAST(lat AS DOUBLE) IS NOT NULL
             """
         )
         cep_rows = con.execute(
@@ -1236,6 +1241,20 @@ def main() -> None:
         manifest = build_national_core(
             args.out_dir, args.cache_dir, snapshot_tag=args.snapshot_tag
         )
+        if args.package_zip:
+            import zipfile
+
+            args.package_zip.parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(args.package_zip, "w", compression=zipfile.ZIP_STORED) as zf:
+                for fn in ("municipalities_br.parquet", "s2id_history_br.parquet", "manifest.json"):
+                    fp = args.out_dir / fn
+                    if fp.exists():
+                        zf.write(fp, arcname=fn)
+            manifest["package_zip"] = {
+                "zip_path": str(args.package_zip),
+                "size_bytes": args.package_zip.stat().st_size,
+                "sha256": _sha256_file(args.package_zip),
+            }
         print(json.dumps(manifest, ensure_ascii=False, indent=2))
         return
 
