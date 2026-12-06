@@ -14,9 +14,18 @@ on:
         type: boolean
         required: true
         default: true
+      release_tag:
+        description: "Optional explicit release tag (default: data-vYYYY.MM.DD UTC)"
+        required: false
+        default: ""
+      seed_run_id:
+        description: "Optional prior workflow run ID to seed uf-pack-* artifacts from"
+        required: false
+        default: ""
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   prepare-matrix:
@@ -40,12 +49,14 @@ jobs:
               selected = all_ufs
           else:
               selected = [u.strip() for u in raw.split(",") if u.strip() in all_ufs]
-          tag = f"data-v{datetime.datetime.now(datetime.UTC).strftime('%Y.%m.%d')}"
+          explicit_tag = os.environ.get("INPUT_RELEASE_TAG", "").strip()
+          tag = explicit_tag or f"data-v{datetime.datetime.now(datetime.UTC).strftime('%Y.%m.%d')}"
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"ufs_json={json.dumps(selected)}\n")
               fh.write(f"snapshot_tag={tag}\n")
         env:
           INPUT_UFS: ${{ github.event.inputs.ufs || 'ALL' }}
+          INPUT_RELEASE_TAG: ${{ github.event.inputs.release_tag || '' }}
 
   build-national-core:
     needs: prepare-matrix
@@ -105,6 +116,11 @@ jobs:
     needs: [prepare-matrix, build-uf-pack, build-national-core]
     if: always() && (github.event_name == 'schedule' || github.event.inputs.publish_release == 'true')
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.prepare-matrix.outputs.snapshot_tag }}
+      SEED_RUN_ID: ${{ github.event.inputs.seed_run_id || '' }}
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -112,27 +128,28 @@ jobs:
           merge-multiple: true
           path: release_assets
       - name: Merge existing release zips & generate SHA256SUMS.txt
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.prepare-matrix.outputs.snapshot_tag }}
         run: |
-          mkdir -p release_assets existing_assets
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release download "$TAG" --pattern '*.zip' --dir existing_assets || true
+          mkdir -p release_assets seed_artifacts existing_assets
+          if [ -n "$SEED_RUN_ID" ]; then
+            gh run download "$SEED_RUN_ID" -R "$GH_REPO" -p 'uf-pack-*' -D seed_artifacts
+            find seed_artifacts -name '*.zip' -exec cp -n {} release_assets/ \;
+          fi
+          if gh release view "$TAG" -R "$GH_REPO" >/dev/null 2>&1; then
+            gh release download "$TAG" -R "$GH_REPO" --pattern '*.zip' --dir existing_assets || true
             cp -n existing_assets/*.zip release_assets/ || true
           fi
           cd release_assets
           ls -lh
+          echo "Total zip archives staged: $(ls -1 *.zip | wc -l)"
           sha256sum *.zip > SHA256SUMS.txt
       - name: Create or update GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.prepare-matrix.outputs.snapshot_tag }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release_assets/* --clobber
+          if gh release view "$TAG" -R "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release_assets/* -R "$GH_REPO" --clobber
           else
             gh release create "$TAG" release_assets/* \
+              -R "$GH_REPO" \
+              --target "${{ github.sha }}" \
               --title "Atlas Risco BR — Nationwide GeoParquet 1.1 Snapshot ($TAG)" \
-              --notes "Per-UF GeoParquet 1.1 snapshots (SGB R3/R4 + Suscetibilidade + BATER + ANA + ANM + Censo 2022 + CNES + INEP + CNEFE CEPs) + national-core.zip. Install any state locally with \`risco dados baixar --uf <UF>\`."
+              --notes "Per-UF GeoParquet 1.1 snapshots (all 27 UFs: SGB R3/R4 + Suscetibilidade + BATER + ANA + ANM + Censo 2022 + CNES + INEP + CNEFE CEPs) + national-core.zip. Install any state locally with \`risco dados baixar --uf <UF>\`."
           fi

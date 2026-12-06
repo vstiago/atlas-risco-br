@@ -51,7 +51,7 @@ def fetch_bytes(
     url: str,
     *,
     timeout: float = 25.0,
-    retries: int = 3,
+    retries: int = 5,
     headers: dict[str, str] | None = None,
     include_anm_sectigo: bool = False,
 ) -> bytes:
@@ -77,7 +77,7 @@ def fetch_bytes(
                 # Do not waste retries on deterministic client/WAF denials
                 if attempt >= 1:
                     break
-            time.sleep(0.8 * (2**attempt))
+            time.sleep(1.2 * (2**attempt))
     raise RuntimeError(f"Failed to fetch {url}: {last_err}") from last_err
 
 
@@ -85,7 +85,7 @@ def fetch_json(
     url: str,
     *,
     timeout: float = 25.0,
-    retries: int = 3,
+    retries: int = 5,
     include_anm_sectigo: bool = False,
 ) -> Any:
     raw = fetch_bytes(
@@ -103,7 +103,7 @@ def download_file(
     dest: Path,
     *,
     timeout: float = 120.0,
-    retries: int = 3,
+    retries: int = 5,
     overwrite: bool = False,
 ) -> Path:
     """Download file to local path if missing or overwrite=True."""

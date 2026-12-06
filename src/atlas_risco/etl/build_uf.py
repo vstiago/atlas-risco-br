@@ -428,7 +428,7 @@ def build_uf(
                     s.cobrade_code, s.risk_tier, s.sector_locality, s.surveyed_people_exposed,
                     NULL::INTEGER, s.recommended_interventions,
                     ST_CollectionExtract(ST_MakeValid(ST_GeomFromGeoJSON(s.geom_json)), 3) AS geom
-                FROM read_json_auto('{sgb_ndjson}') s
+                FROM read_json_auto('{sgb_ndjson}', maximum_object_size=536870912) s
                 JOIN uf_munis m ON ST_Intersects(ST_MakeValid(ST_GeomFromGeoJSON(s.geom_json)), m.geom)
                 """
             )
@@ -448,7 +448,7 @@ def build_uf(
                         ),
                         3
                     ) AS geom
-                FROM read_json_auto('{maceio_sub_ndjson}') s
+                FROM read_json_auto('{maceio_sub_ndjson}', maximum_object_size=536870912) s
                 """
             )
 
@@ -462,7 +462,7 @@ def build_uf(
                     s.cobrade_code, s.risk_tier, s.sector_locality, NULL::INTEGER,
                     NULL::INTEGER, s.recommended_interventions,
                     ST_CollectionExtract(ST_MakeValid(ST_GeomFromGeoJSON(s.geom_json)), 3) AS geom
-                FROM read_json_auto('{suscet_ndjson}') s
+                FROM read_json_auto('{suscet_ndjson}', maximum_object_size=536870912) s
                 JOIN uf_munis m ON ST_Intersects(ST_MakeValid(ST_GeomFromGeoJSON(s.geom_json)), m.geom)
                 """
             )
@@ -527,7 +527,7 @@ def build_uf(
                         ),
                         3
                     ) AS geom
-                FROM read_json_auto('{ana_ndjson}') a
+                FROM read_json_auto('{ana_ndjson}', maximum_object_size=536870912) a
                 CROSS JOIN uf_munis m
                 WHERE ST_Intersects(
                     ST_Transform(
@@ -556,7 +556,7 @@ def build_uf(
                         ST_MakeValid(ST_Intersection(ST_MakeValid(ST_GeomFromGeoJSON(b.geom_json)), m.geom)),
                         3
                     ) AS geom
-                FROM read_json_auto('{anm_breach_ndjson}') b
+                FROM read_json_auto('{anm_breach_ndjson}', maximum_object_size=536870912) b
                 CROSS JOIN uf_munis m
                 WHERE ST_Intersects(ST_MakeValid(ST_GeomFromGeoJSON(b.geom_json)), m.geom)
                 """
@@ -856,7 +856,7 @@ def build_uf(
                 CREATE TABLE dams_enriched AS
                 WITH raw AS (
                     SELECT *, ST_GeomFromGeoJSON(geom_json) AS geom
-                    FROM read_json_auto('{dams_ndjson}')
+                    FROM read_json_auto('{dams_ndjson}', maximum_object_size=536870912)
                 ),
                 nearest AS (
                     SELECT
@@ -1186,7 +1186,7 @@ def build_national_core(
         con.execute(
             f"""
             COPY (
-                SELECT * FROM read_json_auto('{s2id_ndjson}')
+                SELECT * FROM read_json_auto('{s2id_ndjson}', maximum_object_size=536870912)
                 ORDER BY code_muni, year DESC, event_date DESC
             ) TO '{s2id_out}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 32768)
             """

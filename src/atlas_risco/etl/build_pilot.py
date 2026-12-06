@@ -161,40 +161,75 @@ def _fetch_arcgis_geojson(
     """Query an ArcGIS MapServer/FeatureServer layer as paginated GeoJSON."""
     features: list[dict[str, Any]] = []
     offset = 0
-    while True:
-        params: dict[str, str] = {
-            "where": where,
-            "outFields": "*",
-            "outSR": "4326",
-            "resultOffset": str(offset),
-            "resultRecordCount": str(page_size),
-            "f": "geojson",
-        }
-        if bbox is not None:
-            xmin, ymin, xmax, ymax = bbox
-            params.update(
-                {
-                    "geometry": f"{xmin},{ymin},{xmax},{ymax}",
-                    "geometryType": "esriGeometryEnvelope",
-                    "inSR": "4326",
-                    "spatialRel": "esriSpatialRelIntersects",
-                }
+    try:
+        while True:
+            params: dict[str, str] = {
+                "where": where,
+                "outFields": "*",
+                "outSR": "4326",
+                "resultOffset": str(offset),
+                "resultRecordCount": str(page_size),
+                "f": "geojson",
+            }
+            if bbox is not None:
+                xmin, ymin, xmax, ymax = bbox
+                params.update(
+                    {
+                        "geometry": f"{xmin},{ymin},{xmax},{ymax}",
+                        "geometryType": "esriGeometryEnvelope",
+                        "inSR": "4326",
+                        "spatialRel": "esriSpatialRelIntersects",
+                    }
+                )
+            url = f"{layer_url}/query?{urllib.parse.urlencode(params)}"
+            payload = fetch_json(
+                url, timeout=60.0, retries=5, include_anm_sectigo=include_anm_sectigo
             )
-        url = f"{layer_url}/query?{urllib.parse.urlencode(params)}"
-        payload = fetch_json(
-            url, timeout=60.0, retries=3, include_anm_sectigo=include_anm_sectigo
-        )
-        if "error" in payload:
-            raise RuntimeError(f"ArcGIS error at {layer_url}: {payload['error']}")
-        batch = payload.get("features") or []
-        features.extend(batch)
-        exceeded = bool(payload.get("exceededTransferLimit"))
-        if not exceeded and len(batch) < page_size:
-            break
-        if not batch:
-            break
-        offset += len(batch)
-    return features
+            if "error" in payload:
+                raise RuntimeError(f"ArcGIS error at {layer_url}: {payload['error']}")
+            batch = payload.get("features") or []
+            features.extend(batch)
+            exceeded = bool(payload.get("exceededTransferLimit"))
+            if not exceeded and len(batch) < page_size:
+                break
+            if not batch:
+                break
+            offset += len(batch)
+        return features
+    except RuntimeError:
+        if bbox is not None and max(bbox[2] - bbox[0], bbox[3] - bbox[1]) > 0.75 and offset == 0:
+            xmin, ymin, xmax, ymax = bbox
+            mx = round((xmin + xmax) / 2.0, 6)
+            my = round((ymin + ymax) / 2.0, 6)
+            quads = [
+                (xmin, ymin, mx, my),
+                (mx, ymin, xmax, my),
+                (xmin, my, mx, ymax),
+                (mx, my, xmax, ymax),
+            ]
+            print(f"   Warning: ArcGIS query failed on bbox {bbox}; subdividing into 4 quadrants...")
+            merged: list[dict[str, Any]] = []
+            seen_keys: set[str] = set()
+            for q in quads:
+                for feat in _fetch_arcgis_geojson(
+                    layer_url,
+                    bbox=q,
+                    where=where,
+                    page_size=page_size,
+                    include_anm_sectigo=include_anm_sectigo,
+                ):
+                    props = feat.get("properties") or {}
+                    oid = props.get("OBJECTID")
+                    key = (
+                        str(oid)
+                        if oid is not None
+                        else json.dumps(feat.get("geometry"), sort_keys=True)
+                    )
+                    if key not in seen_keys:
+                        seen_keys.add(key)
+                        merged.append(feat)
+            return merged
+        raise
 
 
 def _parse_kml_ring(coord_text: str | None) -> list[list[float]]:
@@ -730,7 +765,7 @@ def build_pilot(
                 NULL::INTEGER AS bater2010_people,
                 s.recommended_interventions,
                 ST_CollectionExtract(ST_MakeValid(ST_GeomFromGeoJSON(s.geom_json)), 3) AS geom
-            FROM read_json_auto('{sgb_ndjson}') s
+            FROM read_json_auto('{sgb_ndjson}', maximum_object_size=536870912) s
             JOIN pilot_munis m ON s.uf = m.uf
             WHERE ST_Intersects(ST_MakeValid(ST_GeomFromGeoJSON(s.geom_json)), m.geom)
             """
@@ -766,7 +801,7 @@ def build_pilot(
                     ),
                     3
                 ) AS geom
-            FROM read_json_auto('{maceio_sub_ndjson}') s
+            FROM read_json_auto('{maceio_sub_ndjson}', maximum_object_size=536870912) s
             """
         )
 
@@ -790,7 +825,7 @@ def build_pilot(
                 NULL::INTEGER,
                 s.recommended_interventions,
                 ST_CollectionExtract(ST_MakeValid(ST_GeomFromGeoJSON(s.geom_json)), 3) AS geom
-            FROM read_json_auto('{suscet_ndjson}') s
+            FROM read_json_auto('{suscet_ndjson}', maximum_object_size=536870912) s
             JOIN pilot_munis m ON s.uf = m.uf
             WHERE ST_Intersects(ST_MakeValid(ST_GeomFromGeoJSON(s.geom_json)), m.geom)
             """
@@ -867,7 +902,7 @@ def build_pilot(
                     ),
                     3
                 ) AS geom
-            FROM read_json_auto('{ana_ndjson}') a
+            FROM read_json_auto('{ana_ndjson}', maximum_object_size=536870912) a
             CROSS JOIN pilot_munis m
             WHERE ST_Intersects(
                 ST_Transform(
@@ -905,7 +940,7 @@ def build_pilot(
                     ST_MakeValid(ST_Intersection(ST_MakeValid(ST_GeomFromGeoJSON(b.geom_json)), m.geom)),
                     3
                 ) AS geom
-            FROM read_json_auto('{anm_breach_ndjson}') b
+            FROM read_json_auto('{anm_breach_ndjson}', maximum_object_size=536870912) b
             CROSS JOIN pilot_munis m
             WHERE ST_Intersects(ST_MakeValid(ST_GeomFromGeoJSON(b.geom_json)), m.geom)
             """
@@ -1236,7 +1271,7 @@ def build_pilot(
             CREATE TABLE dams_enriched AS
             WITH raw AS (
                 SELECT *, ST_GeomFromGeoJSON(geom_json) AS geom
-                FROM read_json_auto('{dams_ndjson}')
+                FROM read_json_auto('{dams_ndjson}', maximum_object_size=536870912)
             ),
             nearest AS (
                 SELECT
@@ -1462,7 +1497,7 @@ def build_pilot(
     con.execute(
         f"""
         COPY (
-            SELECT * FROM read_json_auto('{s2id_ndjson}')
+            SELECT * FROM read_json_auto('{s2id_ndjson}', maximum_object_size=536870912)
             ORDER BY code_muni, year DESC, event_date DESC
         ) TO '{s2id_out}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 32768)
         """

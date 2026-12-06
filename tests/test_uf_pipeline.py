@@ -270,3 +270,27 @@ def test_zero_row_geoparquet_1_1_upgrade(tmp_path: Path) -> None:
     assert geo["version"] == "1.1.0"
     assert geo["columns"]["geom"]["covering"]["bbox"]["xmin"] == ["bbox", "xmin"]
 
+
+def test_large_json_object_ingest(tmp_path: Path) -> None:
+    ndjson_path = tmp_path / "large_suscet.jsonl"
+    big_payload = "x" * 18_500_000  # >16 MiB DuckDB default maximum_object_size
+    ndjson_path.write_text(json.dumps({"id": "BIG_1", "blob": big_payload}) + "\n", encoding="utf-8")
+
+    con = duckdb.connect(":memory:")
+    row = con.execute(
+        f"SELECT id, length(blob) FROM read_json_auto('{ndjson_path}', maximum_object_size=536870912)"
+    ).fetchone()
+    assert row == ("BIG_1", 18_500_000)
+
+    # Also verify build_uf and build_pilot pass maximum_object_size on every read_json_auto call
+    from pathlib import Path as _P
+
+    for src_name in ("build_uf.py", "build_pilot.py"):
+        src_text = (_P(__file__).resolve().parents[1] / "src" / "atlas_risco" / "etl" / src_name).read_text(
+            encoding="utf-8"
+        )
+        for line in src_text.splitlines():
+            if "read_json_auto(" in line:
+                assert "maximum_object_size=" in line, f"{src_name} missing maximum_object_size: {line}"
+
+
