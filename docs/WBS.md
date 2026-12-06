@@ -140,7 +140,7 @@ flowchart TD
 
 ## Release 2: `v0.2.0` — Nationwide 27-UF Expansion & Automated Releases (In Progress)
 
-- `[~]` **9.0 Nationwide 27-UF Partitioned Pipeline & Snapshot Manager** *(GitHub Issue `#9`)*
+- `[x]` **9.0 Nationwide 27-UF Partitioned Pipeline & Snapshot Manager** *(GitHub Issue `#9`)*
   - `[x]` **9.1 Single-UF Vectorized ETL Compiler (`src/atlas_risco/etl/build_uf.py`)**
     - `[x]` `9.1.1` Add `tile_bbox()` envelope tiling (`<= 3 deg`) for safe ArcGIS pagination across large Brazilian states (`AM`, `PA`, `MT`, `MG`, `BA`).
     - `[x]` `9.1.2` Compile per-state GeoParquet 1.1 packs into `states/<UF>/`: `hazard_polygons_<UF>.parquet`, `muni_stats_<UF>.parquet` (deduplicated Censo 2022 `ST_Union_Agg`), `critical_facilities_<UF>.parquet`, `dams_<UF>.parquet`, `cep_centroids_<UF>.parquet`, and `manifest.json`.
@@ -161,9 +161,9 @@ flowchart TD
   - `[x]` **9.5 27-UF Matrix GitHub Actions Workflow (`.github/workflows/etl-snapshot.yml`)**
     - `[x]` `9.5.1` Parameterized `prepare-matrix` (`ALL` or comma-separated UFs) + parallel 27-UF `build-uf-pack` matrix (`max-parallel: 5`, `fail-fast: false`).
     - `[x]` `9.5.2` `publish-release` job generating `SHA256SUMS.txt` and publishing `uf-<UF>.zip` assets to GitHub Releases `data-vYYYY.MM.DD`.
-  - `[ ]` **9.6 Live Full-Brazil Validation & First Public `data-v*` Release**
+  - `[x]` **9.6 Live Full-Brazil Validation & First Public `data-v*` Release**
     - `[x]` `9.6.1` Verify `SE` (Sergipe, all 75 municipalities) live ETL compile, SHA-256 zip round-trip, and non-pilot CLI queries (`2800308` Aracaju/SE).
-    - `[ ]` `9.6.2` Execute full 27-UF GitHub Actions matrix run (`workflow_dispatch` `ufs=ALL`) and verify `risco dados baixar --uf <UF>` across all 27 states.
+    - `[x]` `9.6.2` Execute full 27-UF GitHub Actions matrix run (`workflow_dispatch` `ufs=ALL`) and verify `risco dados baixar --uf <UF>` across all 27 states.
 
 - `[ ]` **10.0 PMTiles Nationwide Vector Tile Pyramid & DuckDB-Wasm Browser Mode** *(GitHub Issue `#10`)*
   - `[ ]` **10.1 National Vector Tile Compilation**
