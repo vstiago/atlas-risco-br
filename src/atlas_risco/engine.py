@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,7 @@ from atlas_risco.models import (
     ActiveAlertItem,
     ActiveAlertsOutput,
     CheckLocationRiskOutput,
+    ClimateProjectionSummary,
     CriticalExposureOutput,
     CriticalFacilityExposureItem,
     DataProvenance,
@@ -38,6 +40,7 @@ from atlas_risco.models import (
     DatasetStatusOutput,
     DisasterHistoryItem,
     DisasterHistoryOutput,
+    HazardClimateProjection,
     MunicipalityRiskProfile,
     NearbyDamHit,
     RainConditionsSummary,
@@ -62,6 +65,134 @@ class AtlasEngine:
         self._init_lock = threading.Lock()
         self._spatial_ready = False
         self._manifest_cache: dict[str, Any] | None = None
+        self._schema_cache: dict[str, set[str]] = {}
+
+    def _parquet_columns(self, pq_path: Path) -> set[str]:
+        if not pq_path.exists():
+            return set()
+        try:
+            mtime = pq_path.stat().st_mtime_ns
+        except OSError:
+            return set()
+        key = f"{pq_path}:{mtime}"
+        cached = self._schema_cache.get(key)
+        if cached is not None:
+            return cached
+        con = self._conn()
+        cols = {
+            str(r[0])
+            for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet('{pq_path}')").fetchall()
+        }
+        self._schema_cache[key] = cols
+        return cols
+
+    @staticmethod
+    def _build_hazard_projection(
+        indicator_id: int,
+        hazard_name: str,
+        present_score: float | None,
+        present_class: str | None,
+        y2030_opt: float | None,
+        y2030_pess: float | None,
+        y2050_opt: float | None,
+        y2050_opt_class: str | None,
+        y2050_pess: float | None,
+        y2050_pess_class: str | None,
+    ) -> HazardClimateProjection | None:
+        if all(
+            v is None
+            for v in (present_score, y2030_opt, y2030_pess, y2050_opt, y2050_pess)
+        ):
+            return None
+
+        def _f(v: float | None) -> float | None:
+            return round(float(v), 4) if v is not None else None
+
+        delta: float | None = None
+        trend: str = "unavailable"
+        if present_score is not None and y2050_pess is not None:
+            delta = round(float(y2050_pess) - float(present_score), 4)
+            if delta >= 0.03:
+                trend = "increasing"
+            elif delta <= -0.03:
+                trend = "decreasing"
+            else:
+                trend = "stable"
+
+        return HazardClimateProjection(
+            indicator_id=indicator_id,
+            hazard_name=hazard_name,
+            present_score=_f(present_score),
+            present_class=present_class,
+            y2030_optimistic=_f(y2030_opt),
+            y2030_pessimistic=_f(y2030_pess),
+            y2050_optimistic=_f(y2050_opt),
+            y2050_optimistic_class=y2050_opt_class,
+            y2050_pessimistic=_f(y2050_pess),
+            y2050_pessimistic_class=y2050_pess_class,
+            delta_2050_pessimistic=delta,
+            trend_2050=trend,  # type: ignore[arg-type]
+        )
+
+    def _load_climate_projections(
+        self, con: duckdb.DuckDBPyConnection, code_muni: int
+    ) -> ClimateProjectionSummary | None:
+        muni_pq = self._muni_pq()
+        cols = self._parquet_columns(muni_pq)
+        if "adapta_landslide_present" not in cols:
+            return None
+
+        wanted = [
+            "adapta_landslide_present",
+            "adapta_landslide_present_class",
+            "adapta_landslide_2030_opt",
+            "adapta_landslide_2030_pess",
+            "adapta_landslide_2050_opt",
+            "adapta_landslide_2050_opt_class",
+            "adapta_landslide_2050_pess",
+            "adapta_landslide_2050_pess_class",
+            "adapta_flood_present",
+            "adapta_flood_present_class",
+            "adapta_flood_2030_opt",
+            "adapta_flood_2030_pess",
+            "adapta_flood_2050_opt",
+            "adapta_flood_2050_opt_class",
+            "adapta_flood_2050_pess",
+            "adapta_flood_2050_pess_class",
+            "adapta_drought_present",
+            "adapta_drought_present_class",
+            "adapta_drought_2030_opt",
+            "adapta_drought_2030_pess",
+            "adapta_drought_2050_opt",
+            "adapta_drought_2050_opt_class",
+            "adapta_drought_2050_pess",
+            "adapta_drought_2050_pess_class",
+        ]
+        select_expr = ", ".join(c if c in cols else f"NULL AS {c}" for c in wanted)
+        row = con.execute(
+            f"SELECT {select_expr} FROM read_parquet('{muni_pq}') WHERE code_muni = ? LIMIT 1",
+            [int(code_muni)],
+        ).fetchone()
+        if not row:
+            return None
+
+        landslide = self._build_hazard_projection(60001, "Deslizamento de terra", *row[0:8])
+        flood = self._build_hazard_projection(
+            60041, "Inundações, enxurradas e alagamentos", *row[8:16]
+        )
+        drought = self._build_hazard_projection(2, "Estresse hídrico / seca", *row[16:24])
+        if landslide is None and flood is None and drought is None:
+            return None
+        return ClimateProjectionSummary(
+            source_agency="AdaptaBrasil MCTI / INPE",
+            scenarios_note=(
+                "Índices de ameaça [0–1]: baseline 2015/2020 vs. 2030/2050 "
+                "(RCP 4.5 / RCP 8.5 para geo-hidrologia; SSP2-4.5 / SSP5-8.5 para seca)."
+            ),
+            landslide=landslide,
+            flood_flash_flood=flood,
+            water_stress_drought=drought,
+        )
 
     def _state_roots(self) -> list[Path]:
         raw: list[Path] = []
@@ -606,22 +737,38 @@ class AtlasEngine:
                 ).fetchone()[0]
             )
 
-        s2id_total, s2id_rec, s2id_2020 = (0, 0, 0)
-        if self._s2id_pq().exists():
+        s2id_total, s2id_rec, s2id_2020, dou_cur = (0, 0, 0, 0)
+        s2id_pq = self._s2id_pq()
+        if s2id_pq.exists():
+            s2id_cols = self._parquet_columns(s2id_pq)
+            cur_year = datetime.now(UTC).year
+            dou_expr = (
+                "COALESCE(SUM(CASE WHEN record_source = 'DOU_PORTARIA_MIDR' "
+                f"AND year >= {cur_year} THEN 1 ELSE 0 END), 0)"
+                if "record_source" in s2id_cols
+                else "0"
+            )
             row = con.execute(
                 f"""
                 SELECT
                     COUNT(*),
                     COALESCE(SUM(CASE WHEN status = 'Reconhecido' THEN 1 ELSE 0 END), 0),
-                    COALESCE(SUM(CASE WHEN year >= 2020 THEN 1 ELSE 0 END), 0)
-                FROM read_parquet('{self._s2id_pq()}')
+                    COALESCE(SUM(CASE WHEN year >= 2020 THEN 1 ELSE 0 END), 0),
+                    {dou_expr}
+                FROM read_parquet('{s2id_pq}')
                 WHERE code_muni = ?
                 """,
                 [cm],
             ).fetchone()
             if row:
-                s2id_total, s2id_rec, s2id_2020 = int(row[0]), int(row[1]), int(row[2])
+                s2id_total, s2id_rec, s2id_2020, dou_cur = (
+                    int(row[0]),
+                    int(row[1]),
+                    int(row[2]),
+                    int(row[3]),
+                )
 
+        climate_summary = self._load_climate_projections(con, cm)
         built_date = str(self._manifest().get("built_at_utc", ""))[:10] or "2026-12-06"
         provs = [
             DataProvenance(
@@ -641,6 +788,28 @@ class AtlasEngine:
                 cache_state="offline_compiled",
             ),
         ]
+        if climate_summary is not None:
+            provs.append(
+                DataProvenance(
+                    source_id="ADAPTABRASIL_MCTI",
+                    source_agency="AdaptaBrasil MCTI / INPE (Projeções 2030/2050)",
+                    reference_date=built_date,
+                    snapshot_tag=self.snapshot_tag,
+                    is_live_data=False,
+                    cache_state="offline_compiled",
+                )
+            )
+        if dou_cur > 0:
+            provs.append(
+                DataProvenance(
+                    source_id="DOU_PORTARIAS_MIDR",
+                    source_agency="MIDR/SEDEC — Portarias de Reconhecimento no DOU",
+                    reference_date=built_date,
+                    snapshot_tag=self.snapshot_tag,
+                    is_live_data=False,
+                    cache_state="offline_compiled",
+                )
+            )
 
         return MunicipalityRiskProfile(
             code_muni=cm,
@@ -664,6 +833,8 @@ class AtlasEngine:
             s2id_total_records=s2id_total,
             s2id_federal_recognitions=s2id_rec,
             s2id_recent_events_since_2020=s2id_2020,
+            dou_recognitions_current_year=dou_cur,
+            climate_projections=climate_summary,
             coverage_source=muni["coverage_source"],
             provenance=provs,
         )
@@ -723,11 +894,19 @@ class AtlasEngine:
         ).fetchall()
         by_tip = {str(r[0]): int(r[1]) for r in tip_rows}
 
+        s2id_cols = self._parquet_columns(s2id_pq)
+        rec_src_expr = "record_source" if "record_source" in s2id_cols else "'S2ID_ATLAS_DIGITAL'"
+        port_expr = "portaria_dou" if "portaria_dou" in s2id_cols else "NULL::VARCHAR"
+        url_expr = "dou_url" if "dou_url" in s2id_cols else "NULL::VARCHAR"
+
         rows = con.execute(
             f"""
             SELECT protocol_s2id, event_date, register_date, year, cobrade_code,
                    tipologia, disaster_group, status, deaths, injured,
-                   homeless_desabrigados, displaced_desalojados
+                   homeless_desabrigados, displaced_desalojados,
+                   {rec_src_expr} AS record_source,
+                   {port_expr} AS portaria_dou,
+                   {url_expr} AS dou_url
             FROM read_parquet('{s2id_pq}')
             WHERE {where_sql}
             ORDER BY year DESC, event_date DESC
@@ -750,9 +929,35 @@ class AtlasEngine:
                 injured=int(r[9] or 0),
                 homeless_desabrigados=int(r[10] or 0),
                 displaced_desalojados=int(r[11] or 0),
+                record_source=str(r[12] or "S2ID_ATLAS_DIGITAL"),
+                portaria_dou=str(r[13]) if r[13] else None,
+                dou_url=str(r[14]) if r[14] else None,
             )
             for r in rows
         ]
+
+        provs = [
+            DataProvenance(
+                source_id="MIDR_S2ID_ATLAS_DIGITAL",
+                source_agency="MIDR/SEDEC + CEPED/UFSC (Atlas Digital de Desastres 1991–2025)",
+                reference_date="2026-08-06",
+                snapshot_tag=self.snapshot_tag,
+                is_live_data=False,
+                cache_state="offline_compiled",
+            )
+        ]
+        if any(rec.record_source == "DOU_PORTARIA_MIDR" for rec in records):
+            built_date = str(self._manifest().get("built_at_utc", ""))[:10] or "2026-12-06"
+            provs.append(
+                DataProvenance(
+                    source_id="DOU_PORTARIAS_MIDR",
+                    source_agency="MIDR/SEDEC — Portarias de Reconhecimento no DOU",
+                    reference_date=built_date,
+                    snapshot_tag=self.snapshot_tag,
+                    is_live_data=False,
+                    cache_state="offline_compiled",
+                )
+            )
 
         return DisasterHistoryOutput(
             code_muni=cm,
@@ -762,16 +967,7 @@ class AtlasEngine:
             federal_recognitions_count=rec_cnt,
             summary_by_tipologia=by_tip,
             records=records,
-            provenance=[
-                DataProvenance(
-                    source_id="MIDR_S2ID_ATLAS_DIGITAL",
-                    source_agency="MIDR/SEDEC + CEPED/UFSC (Atlas Digital de Desastres 1991–2025)",
-                    reference_date="2026-08-06",
-                    snapshot_tag=self.snapshot_tag,
-                    is_live_data=False,
-                    cache_state="offline_compiled",
-                )
-            ],
+            provenance=provs,
         )
 
     # ------------------------------------------------------------------

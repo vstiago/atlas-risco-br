@@ -143,6 +143,31 @@ class CheckLocationRiskOutput(BaseModel):
     active_alerts: list[ActiveAlertItem] | None = None
 
 
+class HazardClimateProjection(BaseModel):
+    indicator_id: int
+    hazard_name: str
+    present_score: float | None = None
+    present_class: str | None = None
+    y2030_optimistic: float | None = None
+    y2030_pessimistic: float | None = None
+    y2050_optimistic: float | None = None
+    y2050_optimistic_class: str | None = None
+    y2050_pessimistic: float | None = None
+    y2050_pessimistic_class: str | None = None
+    delta_2050_pessimistic: float | None = None
+    trend_2050: Literal["increasing", "stable", "decreasing", "unavailable"] = "unavailable"
+
+
+class ClimateProjectionSummary(BaseModel):
+    source_agency: str = "AdaptaBrasil MCTI / INPE"
+    scenarios_note: str = (
+        "Cenários Otimista (RCP4.5 / SSP2-4.5) e Pessimista (RCP8.5 / SSP5-8.5) em escala 0–1 para 2030 e 2050."
+    )
+    landslide: HazardClimateProjection
+    flood_flash_flood: HazardClimateProjection
+    water_stress_drought: HazardClimateProjection
+
+
 # --- Tool 2: get_municipality_risk_profile ---
 class MunicipalityRiskProfile(BaseModel):
     safety_notice: SafetyNotice = Field(default_factory=default_safety_notice)
@@ -167,6 +192,8 @@ class MunicipalityRiskProfile(BaseModel):
     s2id_total_records: int = 0
     s2id_federal_recognitions: int = 0
     s2id_recent_events_since_2020: int = 0
+    dou_recognitions_current_year: int = 0
+    climate_projections: ClimateProjectionSummary | None = None
     coverage_source: Literal["uf_pack", "pilot_pack", "municipal_only"] = "municipal_only"
     provenance: list[DataProvenance] = Field(default_factory=list)
 
@@ -185,6 +212,9 @@ class DisasterHistoryItem(BaseModel):
     injured: int = 0
     homeless_desabrigados: int = 0
     displaced_desalojados: int = 0
+    record_source: str = "S2ID_ATLAS_DIGITAL"
+    portaria_dou: str | None = None
+    dou_url: str | None = None
 
 
 class DisasterHistoryOutput(BaseModel):

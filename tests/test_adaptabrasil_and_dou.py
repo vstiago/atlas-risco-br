@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import duckdb
+import pytest
 
 from atlas_risco.constants import PILOT_CODES
 from atlas_risco.etl.adaptabrasil import (
@@ -239,3 +240,157 @@ def test_dou_multiparagraph_single_state_bulletin_and_dateline_strip() -> None:
     assert all(r["cobrade_code"] == "14110" and r["portaria_dou"] == "Portaria nº 4212" for r in parsed["records"])
 
 
+def _write_synthetic_wbs11_workspace(base_dir: Path) -> Path:
+    import duckdb
+
+    data_dir = base_dir / "pilot"
+    states_dir = base_dir / "states"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    states_dir.mkdir(parents=True, exist_ok=True)
+
+    con = duckdb.connect(":memory:")
+    con.execute(
+        f"""
+        COPY (
+            SELECT
+                3303906 AS code_muni,
+                'Petrópolis' AS name_muni,
+                'RJ' AS uf,
+                TRUE AS is_pilot,
+                TRUE AS has_sgb_mapping,
+                TRUE AS has_bater_mapping,
+                278881 AS censo_2022_population,
+                105000 AS censo_2022_households,
+                72000 AS est_pop_high_risk,
+                26000 AS est_dom_high_risk,
+                -43.178 AS centroid_lon,
+                -22.505 AS centroid_lat,
+                0.71 AS adapta_landslide_present,
+                'Alto' AS adapta_landslide_present_class,
+                0.76 AS adapta_landslide_2030_opt,
+                0.82 AS adapta_landslide_2030_pess,
+                0.80 AS adapta_landslide_2050_opt,
+                'Muito Alto' AS adapta_landslide_2050_opt_class,
+                0.88 AS adapta_landslide_2050_pess,
+                'Muito Alto' AS adapta_landslide_2050_pess_class,
+                0.65 AS adapta_flood_present,
+                'Alto' AS adapta_flood_present_class,
+                0.66 AS adapta_flood_2030_opt,
+                0.67 AS adapta_flood_2030_pess,
+                0.66 AS adapta_flood_2050_opt,
+                'Alto' AS adapta_flood_2050_opt_class,
+                0.67 AS adapta_flood_2050_pess,
+                'Alto' AS adapta_flood_2050_pess_class,
+                0.35 AS adapta_drought_present,
+                'Médio' AS adapta_drought_present_class,
+                0.31 AS adapta_drought_2030_opt,
+                0.30 AS adapta_drought_2030_pess,
+                0.29 AS adapta_drought_2050_opt,
+                'Baixo' AS adapta_drought_2050_opt_class,
+                0.27 AS adapta_drought_2050_pess,
+                'Baixo' AS adapta_drought_2050_pess_class
+        ) TO '{data_dir / "municipalities_br.parquet"}' (FORMAT PARQUET)
+        """
+    )
+    con.execute(
+        f"""
+        COPY (
+            SELECT
+                'DOU_2026_1234' AS protocol_s2id,
+                3303906 AS code_muni,
+                'Petrópolis' AS name_muni,
+                'RJ' AS uf,
+                DATE '2026-03-10' AS event_date,
+                DATE '2026-03-14' AS register_date,
+                2026 AS year,
+                '13214' AS cobrade_code,
+                'Chuvas Intensas' AS tipologia,
+                'Meteorológico' AS disaster_group,
+                'Reconhecido' AS status,
+                0 AS deaths,
+                0 AS injured,
+                12 AS homeless_desabrigados,
+                40 AS displaced_desalojados,
+                'DOU_PORTARIA_MIDR' AS record_source,
+                'Portaria nº 890/2026' AS portaria_dou,
+                'https://www.gov.br/mdr/Portaria890.pdf' AS dou_url
+            UNION ALL
+            SELECT
+                'RJ-S2ID-2022', 3303906, 'Petrópolis', 'RJ',
+                DATE '2022-02-15', DATE '2022-02-16', 2022,
+                '11321', 'Deslizamentos', 'Geológico', 'Reconhecido',
+                235, 100, 900, 1200,
+                'S2ID_ATLAS_DIGITAL', NULL::VARCHAR, NULL::VARCHAR
+        ) TO '{data_dir / "s2id_history_br.parquet"}' (FORMAT PARQUET)
+        """
+    )
+    (data_dir / "manifest.json").write_text(
+        '{"built_at_utc": "2026-12-06T20:00:00Z", "snapshot_tag": "test-v2"}',
+        encoding="utf-8",
+    )
+    return base_dir
+
+
+def test_engine_climate_projections_and_dou_history(tmp_path: Path) -> None:
+    from atlas_risco.engine import AtlasEngine
+
+    base_dir = _write_synthetic_wbs11_workspace(tmp_path)
+    engine = AtlasEngine(data_dir=base_dir / "pilot", states_dir=base_dir / "states")
+    profile = engine.get_municipality_risk_profile(3303906)
+    assert profile.dou_recognitions_current_year == 1
+    assert profile.climate_projections is not None
+    cp = profile.climate_projections
+    assert cp.source_agency == "AdaptaBrasil MCTI / INPE"
+    assert cp.landslide is not None
+    assert cp.landslide.trend_2050 == "increasing"
+    assert cp.landslide.delta_2050_pessimistic == pytest.approx(0.17, abs=1e-4)
+    assert cp.flood_flash_flood is not None
+    assert cp.flood_flash_flood.trend_2050 == "stable"
+    assert cp.water_stress_drought is not None
+    assert cp.water_stress_drought.trend_2050 == "decreasing"
+    prov_ids = {p.source_id for p in profile.provenance}
+    assert {"ADAPTABRASIL_MCTI", "DOU_PORTARIAS_MIDR"}.issubset(prov_ids)
+
+    hist = engine.list_disaster_history(3303906, limit=5)
+    assert hist.total_matching_records == 2
+    assert hist.records[0].record_source == "DOU_PORTARIA_MIDR"
+    assert hist.records[0].portaria_dou == "Portaria nº 890/2026"
+    assert hist.records[0].dou_url == "https://www.gov.br/mdr/Portaria890.pdf"
+    assert hist.records[1].record_source == "S2ID_ATLAS_DIGITAL"
+    assert any(p.source_id == "DOU_PORTARIAS_MIDR" for p in hist.provenance)
+
+
+def test_cli_and_web_api_expose_climate_and_dou(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from click.testing import CliRunner
+    from starlette.testclient import TestClient
+
+    from atlas_risco.cli import main
+    from atlas_risco.engine import AtlasEngine
+    from atlas_risco.web.server import create_app
+
+    base_dir = _write_synthetic_wbs11_workspace(tmp_path)
+    monkeypatch.setenv("ATLAS_RISCO_DATA_DIR", str(base_dir / "pilot"))
+    monkeypatch.setenv("ATLAS_RISCO_STATES_DIR", str(base_dir / "states"))
+    monkeypatch.setenv("ATLAS_RISCO_OFFLINE", "1")
+
+    runner = CliRunner()
+    res_m = runner.invoke(main, ["municipio", "3303906"])
+    assert res_m.exit_code == 0, res_m.output
+    assert "AdaptaBrasil" in res_m.output
+    assert "DOU" in res_m.output or "Portarias" in res_m.output
+
+    res_h = runner.invoke(main, ["historico", "3303906", "--limit", "5"])
+    assert res_h.exit_code == 0, res_h.output
+    assert "Portaria nº 890/2026" in res_h.output
+
+    app = create_app(AtlasEngine(data_dir=base_dir / "pilot", states_dir=base_dir / "states"))
+    client = TestClient(app)
+    r_city = client.get("/api/city/3303906")
+    assert r_city.status_code == 200, r_city.text
+    payload = r_city.json()
+    assert payload["profile"]["dou_recognitions_current_year"] == 1
+    assert payload["profile"]["climate_projections"]["landslide"]["trend_2050"] == "increasing"
+    assert payload["history"]["records"][0]["record_source"] == "DOU_PORTARIA_MIDR"
+    assert payload["history"]["records"][0]["portaria_dou"] == "Portaria nº 890/2026"

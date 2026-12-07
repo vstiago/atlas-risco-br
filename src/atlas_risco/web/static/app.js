@@ -378,12 +378,51 @@ function renderInspector() {
     </section>
   `;
 
-  // 4. S2iD Disaster History
+  // 4. AdaptaBrasil MCTI 2030/2050 Climate Projections
+  if (prof.climate_projections) {
+    const cp = prof.climate_projections;
+    const trendBadge = (t) => {
+      if (t === "increasing") return '<span class="status-badge warn">↑ Agravamento</span>';
+      if (t === "decreasing") return '<span class="status-badge ok">↓ Redução</span>';
+      if (t === "stable") return '<span class="status-badge">→ Estável</span>';
+      return '<span class="status-badge">N/D</span>';
+    };
+    const rows = [cp.landslide, cp.flood_flash_flood, cp.water_stress_drought].filter(Boolean);
+    html += `
+      <section class="panel-section" id="climate-projections-card">
+        <div class="section-title">
+          <span>Projeções Climáticas (2030 / 2050)</span>
+          <span class="status-badge">AdaptaBrasil MCTI</span>
+        </div>
+        <div class="proj-grid">
+          ${rows
+            .map(
+              (h) => `
+              <div class="proj-row">
+                <div class="proj-head">
+                  <span>${escapeHtml(h.hazard_name)}</span>
+                  ${trendBadge(h.trend_2050)}
+                </div>
+                <div class="proj-nums">
+                  Atual: ${h.present_score ?? "—"} (${escapeHtml(h.present_class || "N/D")}) ·
+                  2030: ${h.y2030_optimistic ?? "—"}–${h.y2030_pessimistic ?? "—"} ·
+                  2050: ${h.y2050_optimistic ?? "—"}–${h.y2050_pessimistic ?? "—"} (${escapeHtml(h.y2050_pessimistic_class || "N/D")})
+                </div>
+              </div>`
+            )
+            .join("")}
+        </div>
+        <p class="caveat-box">${escapeHtml(cp.scenarios_note)}</p>
+      </section>
+    `;
+  }
+
+  // 5. S2iD & DOU Disaster History
   html += `
-    <section class="panel-section">
+    <section class="panel-section" id="disaster-history-card">
       <div class="section-title">
-        <span>Histórico S2iD (1991–2025)</span>
-        <span class="status-badge">${fmtNum(hist.federal_recognitions_count)} reconhecidos</span>
+        <span>Histórico S2iD &amp; Portarias DOU</span>
+        <span class="status-badge">${fmtNum(hist.federal_recognitions_count)} reconhecidos${prof.dou_recognitions_current_year ? ` · ${fmtNum(prof.dou_recognitions_current_year)} DOU` : ""}</span>
       </div>
       <ul class="item-list">
         ${(hist.records || [])
@@ -392,6 +431,15 @@ function renderInspector() {
             (r) => `<li class="item-row">
               <strong>${escapeHtml(r.event_date || String(r.year))}</strong>
               [${escapeHtml(r.status)}] ${escapeHtml(r.tipologia)}
+              ${
+                r.portaria_dou
+                  ? ` <span class="status-badge dou">DOU</span> ${
+                      r.dou_url
+                        ? `<a class="dou-link" href="${escapeHtml(r.dou_url)}" target="_blank" rel="noopener">${escapeHtml(r.portaria_dou)}</a>`
+                        : escapeHtml(r.portaria_dou)
+                    }`
+                  : ""
+              }
               ${r.deaths || r.homeless_desabrigados ? `<br/><span class="muted">Óbitos: ${r.deaths} · Desabrigados: ${fmtNum(r.homeless_desabrigados)} · Desalojados: ${fmtNum(r.displaced_desalojados)}</span>` : ""}
             </li>`
           )

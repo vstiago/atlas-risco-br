@@ -404,6 +404,45 @@ body {
 .status-badge.danger { background: var(--danger-soft); color: var(--danger); }
 .status-badge.warn { background: var(--warn-soft); color: var(--warn); }
 .status-badge.ok { background: var(--ok-soft); color: var(--ok); }
+.status-badge.dou { background: var(--accent-soft); color: var(--accent); }
+
+.proj-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.proj-row {
+  background: var(--surface-subtle);
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-size: 0.76rem;
+}
+
+.proj-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+
+.proj-nums {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+}
+
+.dou-link {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.dou-link:hover {
+  text-decoration: underline;
+}
 
 .item-list {
   list-style: none;

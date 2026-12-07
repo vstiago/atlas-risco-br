@@ -130,9 +130,23 @@ def municipio_cmd(ctx: click.Context, muni_query: str, uf: str | None, as_json: 
         f"Equipamentos em risco: {res.critical_facilities_inside_risk} | Barragens <=25 km: {res.dams_registered_in_muni_or_25km}"
     )
     click.echo(
-        f"Histórico S2iD (1991–2025): {res.s2id_total_records} registros "
-        f"({res.s2id_federal_recognitions} reconhecidos, {res.s2id_recent_events_since_2020} desde 2020)"
+        f"Histórico S2iD (1991–2026): {res.s2id_total_records} registros "
+        f"({res.s2id_federal_recognitions} reconhecidos, {res.s2id_recent_events_since_2020} desde 2020"
+        + (
+            f", {res.dou_recognitions_current_year} via Portarias DOU)"
+            if res.dou_recognitions_current_year
+            else ")"
+        )
     )
+    if res.climate_projections:
+        cp = res.climate_projections
+        click.echo("Projeções Climáticas AdaptaBrasil MCTI (Presente -> 2030 / 2050 Pessimista):")
+        for h in (cp.landslide, cp.flood_flash_flood, cp.water_stress_drought):
+            click.echo(
+                f"  - {h.hazard_name}: {h.present_score} ({h.present_class or 'N/D'}) -> "
+                f"2030={h.y2030_pessimistic} / 2050={h.y2050_pessimistic} ({h.y2050_pessimistic_class or 'N/D'}) "
+                f"[tendência={h.trend_2050}]"
+            )
     click.echo(f"Cobertura: {res.coverage_caveat}")
 
 
@@ -155,7 +169,7 @@ def historico_cmd(
     limit: int,
     as_json: bool,
 ) -> None:
-    """Lista registros e decretos federais (S2iD / Atlas Digital 1991–2025)."""
+    """Lista registros e decretos federais (S2iD 1991–2025 + Portarias DOU recentes)."""
     engine: AtlasEngine = ctx.obj["engine"]
     try:
         res = engine.list_disaster_history(
@@ -178,9 +192,10 @@ def historico_cmd(
         f"({res.federal_recognitions_count} reconhecimentos federais)"
     )
     for r in res.records:
+        dou_tag = f" | DOU: {r.portaria_dou}" if r.portaria_dou else ""
         click.echo(
-            f"  - {r.event_date or r.year} [{r.status}] {r.tipologia} (COBRADE {r.cobrade_code}) "
-            f"| óbitos={r.deaths}, desabrigados={r.homeless_desabrigados}, desalojados={r.displaced_desalojados}"
+            f"  - {r.event_date or r.year} [{r.status}] {r.tipologia} (COBRADE {r.cobrade_code})"
+            f"{dou_tag} | óbitos={r.deaths}, desabrigados={r.homeless_desabrigados}, desalojados={r.displaced_desalojados}"
         )
 
 

@@ -7,10 +7,12 @@ from atlas_risco.models import (
     ActiveAlertsOutput,
     CheckLocationRiskInput,
     CheckLocationRiskOutput,
+    ClimateProjectionSummary,
     CriticalExposureOutput,
     DataProvenance,
     DatasetStatusOutput,
     DisasterHistoryOutput,
+    HazardClimateProjection,
     MunicipalityRiskProfile,
 )
 from atlas_risco.safety import SafetyNotice
@@ -23,6 +25,8 @@ __all__ = [
     "DataProvenance",
     "CheckLocationRiskInput",
     "CheckLocationRiskOutput",
+    "ClimateProjectionSummary",
+    "HazardClimateProjection",
     "MunicipalityRiskProfile",
     "DisasterHistoryOutput",
     "CriticalExposureOutput",
