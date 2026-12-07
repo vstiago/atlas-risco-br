@@ -86,10 +86,10 @@
       "sha256": "216da8aa709c4481e0ab2521401835a208a3f701717c146015ff81cc638a9ae7"
     },
     "s2id_history_br.parquet": {
-      "size_bytes": 1000810,
-      "size_mb": 0.954,
-      "row_count": 76190,
-      "sha256": "b2d332a47d9ba1da57cfe32325283cc3151a9965cb993f2051d114f05758c156"
+      "size_bytes": 1021160,
+      "size_mb": 0.974,
+      "row_count": 76873,
+      "sha256": "a906ec03d2bebe103f1db6b3186e6fd701a3d981aae95f9c330587c94095dbd7"
     }
   }
 }

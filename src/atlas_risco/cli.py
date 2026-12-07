@@ -488,3 +488,39 @@ def dados_atualizar_adaptabrasil_cmd(
         raise click.ClickException(str(exc)) from exc
     click.echo(json.dumps(res, ensure_ascii=False, indent=2))
 
+
+@dados_group.command("atualizar-dou")
+@click.option(
+    "--cache-dir",
+    type=click.Path(path_type=Path),
+    default=Path("/tmp/atlas_risco_etl_cache"),
+    show_default=True,
+)
+@click.option("--max-pages", type=int, default=10, show_default=True)
+@click.option("--year", "target_year", type=int, default=None, help="Ano alvo (padrão: ano atual).")
+@click.option("--overwrite", is_flag=True, help="Ignorar cache local de boletins MIDR/DOU.")
+@click.pass_context
+def dados_atualizar_dou_cmd(
+    ctx: click.Context,
+    cache_dir: Path,
+    max_pages: int,
+    target_year: int | None,
+    overwrite: bool,
+) -> None:
+    """Captura portarias federais SEDEC/MIDR do ano corrente e atualiza s2id_history_br.parquet."""
+    from atlas_risco.etl.dou_portarias import merge_dou_into_s2id_parquet
+
+    engine: AtlasEngine = ctx.obj["engine"]
+    try:
+        res = merge_dou_into_s2id_parquet(
+            engine._s2id_pq(),
+            engine._muni_pq(),
+            cache_dir,
+            max_pages=max_pages,
+            target_year=target_year,
+            overwrite=overwrite,
+        )
+    except Exception as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(json.dumps(res, ensure_ascii=False, indent=2))
+

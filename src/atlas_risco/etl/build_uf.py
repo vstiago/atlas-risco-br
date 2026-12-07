@@ -1205,6 +1205,13 @@ def build_national_core(
         except Exception as exc:
             print(f"   Warning: AdaptaBrasil enrichment skipped ({exc})")
 
+        try:
+            from atlas_risco.etl.dou_portarias import merge_dou_into_s2id_parquet
+
+            merge_dou_into_s2id_parquet(s2id_out, muni_out, cache_dir, max_pages=10)
+        except Exception as exc:
+            print(f"   Warning: DOU Portaria enrichment skipped ({exc})")
+
         file_meta: dict[str, dict[str, Any]] = {}
         for fn in ("municipalities_br.parquet", "s2id_history_br.parquet"):
             p = out_dir / fn

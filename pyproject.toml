@@ -48,6 +48,7 @@ etl = [
   "openpyxl>=3.1.0",
   "h3>=4.0.0",
   "pyarrow>=20.0.0",
+  "pypdf>=5.0.0",
 ]
 dev = [
   "pytest>=8.0.0",

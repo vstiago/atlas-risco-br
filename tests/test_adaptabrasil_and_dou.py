@@ -103,3 +103,139 @@ def test_pilot_municipalities_have_real_adaptabrasil_scores(pilot_data_dir: Path
         for val in (l0, l50, f0, f50, d0, d50):
             assert val is not None, f"Missing AdaptaBrasil score for pilot {cm}"
             assert 0.0 <= float(val) <= 1.0
+
+
+def test_dou_portaria_parsers_and_s2id_merge(tmp_path: Path, monkeypatch) -> None:
+    from atlas_risco.etl import dou_portarias as dp
+
+    lookup = {
+        ("PA", "IGARAPE-MIRI"): (1503309, "Igarapé-Miri", "PA"),
+        ("PA", "PORTEL"): (1505809, "Portel", "PA"),
+        ("SP", "GUAPIARA"): (3517604, "Guapiara", "SP"),
+        ("RS", "PORTO ALEGRE"): (4314902, "Porto Alegre", "RS"),
+    }
+
+    # 1. Signed SEI/MIDR PDF text extraction (including \x00 'ti' ligature seen in real PDFs)
+    class _FakePage:
+        def __init__(self, text: str) -> None:
+            self._t = text
+
+        def extract_text(self) -> str:
+            return self._t
+
+    class _FakeReader:
+        def __init__(self, _stream) -> None:
+            self.pages = [
+                _FakePage(
+                    "Ministério da Integração e do Desenvolvimento Regional\n"
+                    "Portaria Nº 4202, de 27 de novembro de 2026\n"
+                    "UF Município Desastre Decreto Data Processo\n"
+                    "PA Igarapé-Miri Es\x00agem – 1.4.1.1.0 184 19/11/2026 59051.049059/2026-91\n"
+                    "PA Portel Es\x00agem – 1.4.1.1.0 6.006 10/11/2026 59051.048963/2026-89\n"
+                )
+            ]
+
+    monkeypatch.setattr(dp, "PdfReader", _FakeReader)
+    pdf_recs = dp.parse_signed_portaria_pdf(
+        b"%PDF-1.4\n%%EOF", "https://www.gov.br/mdr/Portaria4202.pdf", lookup
+    )
+    assert len(pdf_recs) == 2
+    assert pdf_recs[0]["code_muni"] == 1503309
+    assert pdf_recs[0]["cobrade_code"] == "14110"
+    assert pdf_recs[0]["tipologia"] == "Estiagem"
+    assert pdf_recs[0]["event_date"] == "2026-11-19"
+    assert pdf_recs[0]["register_date"] == "2026-11-27"
+    assert pdf_recs[0]["portaria_dou"] == "Portaria nº 4202 (2026-11-27)"
+
+    # 2. Direct in.gov.br HTML parser
+    dou_html = """
+    <div class="texto-dou">
+      <p>PORTARIA Nº 4.300, DE 03 DE DEZEMBRO DE 2026</p>
+      <p>RS Porto Alegre Inundações – 1.2.1.0.0 99 01/12/2026 59051.000123/2026-01</p>
+    </div>
+    """
+    html_recs = dp.parse_dou_portaria_html(
+        dou_html, "https://www.in.gov.br/web/dou/-/portaria-n-4300", lookup
+    )
+    assert len(html_recs) == 1
+    assert html_recs[0]["code_muni"] == 4314902
+    assert html_recs[0]["cobrade_code"] == "12100"
+
+    # 3. Gov.br/mdr bulletin prose fallback parser
+    bulletin_html = """
+    <html><body>
+    <span>Publicado em 02/12/2026</span>
+    <div id="parent-fieldname-text">
+      <p>O MIDR reconheceu a situação de emergência na cidade paulista de Guapiara, castigada por fortes chuvas.</p>
+      <p><a href="https://www.gov.br/mdr/Portaria4214.pdf">Portaria n.º 4.214</a></p>
+    </div>
+    </body></html>
+    """
+    b_parsed = dp.parse_midr_bulletin_html(
+        bulletin_html, "https://www.gov.br/mdr/pt-br/noticias/guapiara", lookup
+    )
+    assert b_parsed["pub_date"] == "2026-12-02"
+    assert len(b_parsed["records"]) == 1
+    assert b_parsed["records"][0]["code_muni"] == 3517604
+    assert b_parsed["records"][0]["cobrade_code"] == "13214"
+
+    # 4. Idempotent S2iD Parquet merge
+    con = duckdb.connect(":memory:")
+    muni_pq = tmp_path / "municipalities_br.parquet"
+    s2id_pq = tmp_path / "s2id_history_br.parquet"
+    con.execute(
+        f"""
+        COPY (
+            SELECT 3517604 AS code_muni, 'Guapiara' AS name_muni, 'SP' AS uf
+        ) TO '{muni_pq}' (FORMAT PARQUET)
+        """
+    )
+    con.execute(
+        f"""
+        COPY (
+            SELECT 'OLD_1' AS protocol_s2id, 3517604 AS code_muni, 'Guapiara' AS name_muni, 'SP' AS uf,
+                   DATE '2024-01-10' AS event_date, DATE '2024-01-20' AS register_date,
+                   2024 AS year, '13214' AS cobrade_code, 'Chuvas Intensas' AS tipologia,
+                   'Meteorológico' AS disaster_group, 'Reconhecido' AS status,
+                   0 AS deaths, 0 AS injured, 0 AS homeless_desabrigados, 0 AS displaced_desalojados
+        ) TO '{s2id_pq}' (FORMAT PARQUET)
+        """
+    )
+    m1 = dp.merge_dou_into_s2id_parquet(
+        s2id_pq, muni_pq, tmp_path / "cache", records=b_parsed["records"]
+    )
+    m2 = dp.merge_dou_into_s2id_parquet(
+        s2id_pq, muni_pq, tmp_path / "cache", records=b_parsed["records"]
+    )
+    assert m1["total_rows"] == 2 and m1["dou_portaria_rows"] == 1
+    assert m2["total_rows"] == 2 and m2["dou_portaria_rows"] == 1
+
+
+def test_dou_multiparagraph_single_state_bulletin_and_dateline_strip() -> None:
+    from atlas_risco.etl.dou_portarias import parse_midr_bulletin_html
+
+    lookup = {
+        ("PB", "DAMIAO"): (2505402, "Damião", "PB"),
+        ("PB", "LIVRAMENTO"): (2508505, "Livramento", "PB"),
+        ("PB", "PATOS"): (2510808, "Patos", "PB"),
+        ("DF", "BRASILIA"): (5300108, "Brasília", "DF"),
+    }
+    html = """
+    <html><body>
+    <span>Publicado em 02/12/2026</span>
+    <div id="parent-fieldname-text">
+      <div property="rnews:articleBody">
+        <p>Brasília (DF) - O MIDR reconheceu emergência em cidades da Paraíba afetadas pela estiagem.</p>
+        <p><a href="https://www.gov.br/mdr/PortariaAssinada4212.pdf">Portaria n.º 4.212</a></p>
+        <p>Estão na lista os municípios de Damião, Livramento e Patos para apoio imediato.</p>
+        <div><p>Como solicitar recursos</p></div>
+      </div>
+    </div>
+    </body></html>
+    """
+    parsed = parse_midr_bulletin_html(html, "https://www.gov.br/mdr/pt-br/noticias/pb-estiagem", lookup)
+    codes = sorted(r["code_muni"] for r in parsed["records"])
+    assert codes == [2505402, 2508505, 2510808]
+    assert all(r["cobrade_code"] == "14110" and r["portaria_dou"] == "Portaria nº 4212" for r in parsed["records"])
+
+
