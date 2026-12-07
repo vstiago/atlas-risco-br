@@ -10,7 +10,7 @@
 flowchart TD
     W0["0.0 atlas-risco-br"]
     R1["Release v0.1.0: 6-City Pilot & Live Rain Map (Done)"]
-    R2["Release v0.2.0: Nationwide 27-UF & Static Scale (Active)"]
+    R2["Release v0.2.0: Nationwide 27-UF & Static Scale (Done)"]
 
     W0 --> R1
     W0 --> R2
@@ -24,9 +24,9 @@ flowchart TD
     R1 --> W7["7.0 Interactive Web Map & Static Export (#7 Done)"]
     R1 --> W8["8.0 QA, Privacy Audit & v0.1.0 Release (#8 Done)"]
 
-    R2 --> W9["9.0 27-UF State Pipeline & Snapshots (#9 Active)"]
-    R2 --> W10["10.0 PMTiles & DuckDB-Wasm Browser (#10 Planned)"]
-    R2 --> W11["11.0 AdaptaBrasil 2030/2050 & DOU Portarias (#11 Planned)"]
+    R2 --> W9["9.0 27-UF State Pipeline & Snapshots (#9 Done)"]
+    R2 --> W10["10.0 PMTiles & DuckDB-Wasm Browser (#10 Done)"]
+    R2 --> W11["11.0 AdaptaBrasil 2030/2050 & DOU Portarias (#11 Done)"]
 
     W9 --> W91["9.1 Single-UF Vectorized ETL (build_uf.py)"]
     W9 --> W92["9.2 SHA-256 Packager & Release Pull (snapshots.py)"]
@@ -138,7 +138,7 @@ flowchart TD
 
 ---
 
-## Release 2: `v0.2.0` — Nationwide 27-UF Expansion & Automated Releases (In Progress)
+## Release 2: `v0.2.0` — Nationwide 27-UF Expansion & Automated Releases (Completed)
 
 - `[x]` **9.0 Nationwide 27-UF Partitioned Pipeline & Snapshot Manager** *(GitHub Issue `#9`)*
   - `[x]` **9.1 Single-UF Vectorized ETL Compiler (`src/atlas_risco/etl/build_uf.py`)**
@@ -159,26 +159,27 @@ flowchart TD
     - `[x]` `9.4.4` `risco dados baixar [--uf <UF> | --nacional] [--tag latest]`
     - `[x]` `9.4.5` `risco dados verificar [--uf <UF>] [--json]`
   - `[x]` **9.5 27-UF Matrix GitHub Actions Workflow (`.github/workflows/etl-snapshot.yml`)**
-    - `[x]` `9.5.1` Parameterized `prepare-matrix` (`ALL` or comma-separated UFs) + parallel 27-UF `build-uf-pack` matrix (`max-parallel: 5`, `fail-fast: false`).
+    - `[x]` `9.5.1` Parameterized `prepare-matrix` (`ALL`, `WEB_ONLY`, or comma-separated UFs) + parallel 27-UF `build-uf-pack` matrix (`max-parallel: 6`, `fail-fast: false`).
     - `[x]` `9.5.2` `publish-release` job generating `SHA256SUMS.txt` and publishing `uf-<UF>.zip` assets to GitHub Releases `data-vYYYY.MM.DD`.
   - `[x]` **9.6 Live Full-Brazil Validation & First Public `data-v*` Release**
     - `[x]` `9.6.1` Verify `SE` (Sergipe, all 75 municipalities) live ETL compile, SHA-256 zip round-trip, and non-pilot CLI queries (`2800308` Aracaju/SE).
     - `[x]` `9.6.2` Execute full 27-UF GitHub Actions matrix run (`workflow_dispatch` `ufs=ALL`) and verify `risco dados baixar --uf <UF>` across all 27 states.
 
-- `[ ]` **10.0 PMTiles Nationwide Vector Tile Pyramid & DuckDB-Wasm Browser Mode** *(GitHub Issue `#10`)*
-  - `[ ]` **10.1 National Vector Tile Compilation**
-    - `[ ]` `10.1.1` Convert national `hazard_polygons` + `dams` + `critical_facilities` into multi-zoom Tippecanoe `atlas_risco_br.pmtiles`.
-  - `[ ]` **10.2 Zero-Backend Static Hosting via HTTP Range Requests**
-    - `[ ]` `10.2.1` Add `pmtiles` protocol adapter to `app.js` and configure Cloudflare R2 / GitHub Releases CORS distribution.
-  - `[ ]` **10.3 Client-Side DuckDB-Wasm Inspector**
-    - `[ ]` `10.3.1` Query remote GeoParquet `bbox` row groups directly from the browser for instant point/CEP checks across all 5,570 municipalities.
-  - `[ ]` **10.4 National Live-Rain Overlay Snapshot**
-    - `[ ]` `10.4.1` Publish compact national CEMADEN gauge + INMET warning GeoJSON every 15 min for live PMTiles dynamic styling.
+- `[x]` **10.0 PMTiles Nationwide Vector Tile Pyramid & DuckDB-Wasm Browser Mode** *(GitHub Issue `#10`)*
+  - `[x]` **10.1 National Vector Tile Compilation (`src/atlas_risco/etl/build_pmtiles.py`)**
+    - `[x]` `10.1.1` Compile nationwide Tippecanoe `atlas_risco_br.pmtiles` (`56.38 MB`, `z3–z12`: `municipalities`, `hazards`, `dams`, `facilities`) + 6 scalar DuckDB-Wasm Parquet files (`37.87 MB` total across `5,573` munis, `928,481` CEPs, `76,873` S2iD/DOU rows, `28,965` dams, `33,732` exposed facilities, and `45,811` mapped hazard polygons) via `risco dados compilar-web-nacional`.
+  - `[x]` **10.2 Zero-Backend Static Hosting via HTTP Range Requests**
+    - `[x]` `10.2.1` Register `pmtiles@3.2.0` protocol adapter, `"Brasil (27 UFs)"` overview switcher, 5,570-municipality autocomplete, and RFC 7233 `206` Range/CORS endpoints (`/api/pmtiles`, `/data/*`, `/api/municipalities`) plus static `risco export-web --web-pack-dir` asset bundling.
+  - `[x]` **10.3 Client-Side DuckDB-Wasm Inspector (`src/atlas_risco/web/static/duckdb_client.js`)**
+    - `[x]` `10.3.1` Query remote GeoParquet `bbox` row groups (`@duckdb/duckdb-wasm@1.29.0` over HTTP Range, zero spatial extension) directly from the browser for instant city profiles, CEP lookups, and point checks across all 5,573 municipalities.
+  - `[x]` **10.4 National Live-Rain Overlay Snapshot (`src/atlas_risco/live/national_snapshot.py`)**
+    - `[x]` `10.4.1` Publish compact national CEMADEN gauge + INMET warning snapshot (`live_national.json` / `/api/live-national`, 15-min `pages.yml` cron) plus `build-web-pack` job in `etl-snapshot.yml` publishing `web-pmtiles-wasm-pack.zip`.
 
-- `[ ]` **11.0 AdaptaBrasil MCTI Projections & DOU Current-Year S2iD Portarias** *(GitHub Issue `#11`)*
-  - `[ ]` **11.1 AdaptaBrasil MCTI API/Export Connector**
-    - `[ ]` `11.1.1` Ingest municipal climate-threat indices (`2030` / `2050` SSP2-4.5 & SSP5-8.5) into `municipalities_br.parquet`.
-  - `[ ]` **11.2 DOU SEDEC/MIDR Portaria Parser**
-    - `[ ]` `11.2.1` Parse current-year *Diário Oficial da União* recognition *Portarias* (`in.gov.br` open XML/JSON) to close the `s2id.mi.gov.br` geo-block lag.
-  - `[ ]` **11.3 Schema, CLI & Map Panel Exposure**
-    - `[ ]` `11.3.1` Extend `MunicipalityRiskProfile` and the web inspector drawer with 2030/2050 trend indicators and DOU recognition tags.
+- `[x]` **11.0 AdaptaBrasil MCTI Projections & DOU Current-Year S2iD Portarias** *(GitHub Issue `#11`)*
+  - `[x]` **11.1 AdaptaBrasil MCTI API/Export Connector (`src/atlas_risco/etl/adaptabrasil.py`)**
+    - `[x]` `11.1.1` Ingest 15 AdaptaBrasil indicators (24 `adapta_*` columns across `2030`/`2050` RCP4.5/RCP8.5 & SSP2-4.5/SSP5-8.5 scenarios) into `municipalities_br.parquet` across `5,570` municipalities (`risco dados atualizar-adaptabrasil`).
+  - `[x]` **11.2 DOU SEDEC/MIDR Portaria Parser (`src/atlas_risco/etl/dou_portarias.py`)**
+    - `[x]` `11.2.1` Parse current-year (`2026`) SEDEC/MIDR emergency recognition bulletins and signed PDF *Portarias* (bypassing `s2id.mi.gov.br` non-BR blocks) and merge `683` current-year DOU records idempotently into `s2id_history_br.parquet` (`76,873` rows via `risco dados atualizar-dou`).
+  - `[x]` **11.3 Schema, CLI & Map Panel Exposure**
+    - `[x]` `11.3.1` Extend `MunicipalityRiskProfile` (`climate_projections`, `dou_recognitions_current_year`), `DisasterHistoryItem` (`record_source`, `portaria_dou`, `dou_url`), CLI `municipio`/`historico`, and web inspector drawer cards (`#climate-projections-card` & DOU Portaria badges).
+

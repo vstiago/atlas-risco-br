@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "atlas-risco-br"
-version = "0.1.0"
+version = "0.2.0"
 description = "Open-source, local-first Brazilian Climate & Disaster Risk Engine (GeoParquet 1.1 / DuckDB + Python SDK + CLI + MCP v2 + Live Rain Map)"
 readme = "README.md"
 license = "MIT"

@@ -60,7 +60,7 @@ def build_national_web_pack(
     *,
     package_zip: Path | None = None,
     snapshot_tag: str | None = None,
-    max_zoom: int = 14,
+    max_zoom: int = 12,
     simplify_tol: float = 0.0001,
 ) -> dict[str, Any]:
     """Compile national PMTiles vector pyramid + 6 scalar DuckDB-Wasm Parquet files."""
@@ -575,7 +575,7 @@ def build_national_web_pack(
                            idx.s2id_federal_recognitions, idx.dou_recognitions_current_year,
                            idx.adapta_flood_2050_pess, idx.adapta_landslide_2050_pess,
                            idx.adapta_drought_2050_pess,
-                           ST_AsGeoJSON(ST_SimplifyPreserveTopology(m.geom, 0.0008)) AS geom_json
+                           ST_AsGeoJSON(ST_SimplifyPreserveTopology(m.geom, 0.0018)) AS geom_json
                     FROM read_parquet('{muni_pq}') m
                     JOIN read_parquet('{muni_idx_out}') idx ON CAST(m.code_muni AS INTEGER) = idx.code_muni
                     WHERE m.geom IS NOT NULL AND NOT ST_IsEmpty(m.geom)
@@ -615,7 +615,7 @@ def build_national_web_pack(
                         "-l",
                         "municipalities",
                         "-Z3",
-                        "-z10",
+                        "-z9",
                         "--detect-shared-borders",
                         "--coalesce-smallest-as-needed",
                         str(munis_jsonl),
@@ -664,8 +664,8 @@ def build_national_web_pack(
                     "hazards",
                     "-Z6",
                     f"-z{int(max_zoom)}",
+                    "--simplification=6",
                     "--drop-densest-as-needed",
-                    "--extend-zooms-if-still-dropping",
                     str(haz_jsonl),
                 ]
             )
@@ -838,7 +838,7 @@ def main() -> None:
     parser.add_argument("--out-dir", type=Path, default=Path("data/web_national"))
     parser.add_argument("--package-zip", type=Path, default=None)
     parser.add_argument("--snapshot-tag", type=str, default=None)
-    parser.add_argument("--max-zoom", type=int, default=14)
+    parser.add_argument("--max-zoom", type=int, default=12)
     args = parser.parse_args()
 
     manifest = build_national_web_pack(

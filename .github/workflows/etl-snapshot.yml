@@ -6,11 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       ufs:
-        description: "Comma-separated 2-letter UFs (e.g. SE,ES,AL) or ALL for all 27 UFs"
+        description: "Comma-separated 2-letter UFs (e.g. SE,ES,AL), ALL for all 27 UFs, or WEB_ONLY to compile national-core + web-pmtiles-wasm-pack from existing UF release zips"
         required: true
         default: "ALL"
       publish_release:
-        description: "Publish uf-<UF>.zip assets to a data-vYYYY.MM.DD GitHub Release"
+        description: "Publish release zip assets to a data-vYYYY.MM.DD GitHub Release"
         type: boolean
         required: true
         default: true
@@ -32,6 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ufs_json: ${{ steps.calc.outputs.ufs_json }}
+      has_ufs: ${{ steps.calc.outputs.has_ufs }}
       snapshot_tag: ${{ steps.calc.outputs.snapshot_tag }}
     steps:
       - name: Compute UF matrix & release tag
@@ -45,14 +46,18 @@ jobs:
               "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
           ]
           raw = os.environ.get("INPUT_UFS", "ALL").strip().upper()
-          if raw in ("", "ALL"):
+          if raw == "WEB_ONLY":
+              selected = []
+          elif raw in ("", "ALL"):
               selected = all_ufs
           else:
               selected = [u.strip() for u in raw.split(",") if u.strip() in all_ufs]
           explicit_tag = os.environ.get("INPUT_RELEASE_TAG", "").strip()
           tag = explicit_tag or f"data-v{datetime.datetime.now(datetime.UTC).strftime('%Y.%m.%d')}"
+          has_ufs = "true" if len(selected) > 0 else "false"
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"ufs_json={json.dumps(selected)}\n")
+              fh.write(f"has_ufs={has_ufs}\n")
               fh.write(f"snapshot_tag={tag}\n")
         env:
           INPUT_UFS: ${{ github.event.inputs.ufs || 'ALL' }}
@@ -60,7 +65,7 @@ jobs:
 
   build-national-core:
     needs: prepare-matrix
-    if: github.event_name == 'schedule' || (github.event.inputs.ufs || 'ALL') == 'ALL'
+    if: github.event_name == 'schedule' || (github.event.inputs.ufs || 'ALL') == 'ALL' || github.event.inputs.ufs == 'WEB_ONLY'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -69,14 +74,27 @@ jobs:
           python-version: "3.12"
       - name: Install ETL dependencies
         run: uv sync --extra etl
-      - name: Compile National Core (municipalities_br + s2id_history_br)
+      - name: Compile or package National Core (municipalities_br + s2id_history_br)
+        env:
+          INPUT_UFS: ${{ github.event.inputs.ufs || 'ALL' }}
+          TAG: ${{ needs.prepare-matrix.outputs.snapshot_tag }}
         run: |
           mkdir -p dist national_build
-          uv run python -u -m atlas_risco.etl.build_uf \
-            --national-core \
-            --out-dir national_build \
-            --package-zip dist/national-core.zip \
-            --snapshot-tag "${{ needs.prepare-matrix.outputs.snapshot_tag }}"
+          if [ "$INPUT_UFS" = "WEB_ONLY" ] && [ -f data/pilot/municipalities_br.parquet ] && [ -f data/pilot/s2id_history_br.parquet ]; then
+            python3 -c '
+          import zipfile
+          from pathlib import Path
+          with zipfile.ZipFile("dist/national-core.zip", "w", compression=zipfile.ZIP_STORED) as zf:
+              for fn in ("municipalities_br.parquet", "s2id_history_br.parquet", "manifest.json"):
+                  zf.write(Path("data/pilot") / fn, arcname=fn)
+          '
+          else
+            uv run python -u -m atlas_risco.etl.build_uf \
+              --national-core \
+              --out-dir national_build \
+              --package-zip dist/national-core.zip \
+              --snapshot-tag "$TAG"
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: uf-pack-NATIONAL
@@ -85,6 +103,7 @@ jobs:
 
   build-uf-pack:
     needs: prepare-matrix
+    if: needs.prepare-matrix.outputs.has_ufs == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -114,7 +133,12 @@ jobs:
 
   build-web-pack:
     needs: [prepare-matrix, build-uf-pack, build-national-core]
-    if: always() && (github.event_name == 'schedule' || (github.event.inputs.ufs || 'ALL') == 'ALL')
+    if: |
+      !cancelled() && (
+        github.event_name == 'schedule' ||
+        (github.event.inputs.ufs || 'ALL') == 'ALL' ||
+        github.event.inputs.ufs == 'WEB_ONLY'
+      )
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -139,8 +163,8 @@ jobs:
         run: |
           mkdir -p national_data states_installed dist web_national_build existing_zips
           if gh release view "$TAG" -R "$GH_REPO" >/dev/null 2>&1; then
-            gh release download "$TAG" -R "$GH_REPO" --pattern '*.zip' --dir existing_zips || true
-            cp -n existing_zips/*.zip downloaded_zips/ || true
+            gh release download "$TAG" -R "$GH_REPO" --pattern 'uf-*.zip' --dir existing_zips || true
+            cp -n existing_zips/uf-*.zip downloaded_zips/ || true
           fi
           if [ -f downloaded_zips/national-core.zip ]; then
             unzip -o downloaded_zips/national-core.zip -d national_data
@@ -164,7 +188,11 @@ jobs:
 
   publish-release:
     needs: [prepare-matrix, build-uf-pack, build-national-core, build-web-pack]
-    if: always() && (github.event_name == 'schedule' || github.event.inputs.publish_release == 'true')
+    if: |
+      !cancelled() && (
+        github.event_name == 'schedule' ||
+        github.event.inputs.publish_release == 'true'
+      )
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -177,7 +205,7 @@ jobs:
           pattern: uf-pack-*
           merge-multiple: true
           path: release_assets
-      - name: Merge existing release zips & generate SHA256SUMS.txt
+      - name: Merge release checksums & update SHA256SUMS.txt
         run: |
           mkdir -p release_assets seed_artifacts existing_assets
           if [ -n "$SEED_RUN_ID" ]; then
@@ -185,13 +213,32 @@ jobs:
             find seed_artifacts -name '*.zip' -exec cp -n {} release_assets/ \;
           fi
           if gh release view "$TAG" -R "$GH_REPO" >/dev/null 2>&1; then
-            gh release download "$TAG" -R "$GH_REPO" --pattern '*.zip' --dir existing_assets || true
-            cp -n existing_assets/*.zip release_assets/ || true
+            gh release download "$TAG" -R "$GH_REPO" --pattern 'SHA256SUMS.txt' --dir existing_assets || true
           fi
           cd release_assets
+          python3 -c '
+          import hashlib
+          from pathlib import Path
+          entries = {}
+          old = Path("../existing_assets/SHA256SUMS.txt")
+          if old.exists():
+              for line in old.read_text(encoding="utf-8").splitlines():
+                  parts = line.strip().split()
+                  if len(parts) == 2:
+                      entries[parts[1]] = parts[0]
+          for zp in sorted(Path(".").glob("*.zip")):
+              h = hashlib.sha256()
+              with zp.open("rb") as fh:
+                  for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                      h.update(chunk)
+              entries[zp.name] = h.hexdigest()
+          Path("SHA256SUMS.txt").write_text(
+              "\n".join(f"{entries[k]}  {k}" for k in sorted(entries)) + "\n",
+              encoding="utf-8",
+          )
+          '
           ls -lh
-          echo "Total zip archives staged: $(ls -1 *.zip | wc -l)"
-          sha256sum *.zip > SHA256SUMS.txt
+          echo "Total assets staged: $(ls -1 | wc -l)"
       - name: Create or update GitHub Release
         run: |
           if gh release view "$TAG" -R "$GH_REPO" >/dev/null 2>&1; then
@@ -201,5 +248,5 @@ jobs:
               -R "$GH_REPO" \
               --target "${{ github.sha }}" \
               --title "Atlas Risco BR — Nationwide GeoParquet 1.1 Snapshot ($TAG)" \
-              --notes "Per-UF GeoParquet 1.1 snapshots (all 27 UFs: SGB R3/R4 + Suscetibilidade + BATER + ANA + ANM + Censo 2022 + CNES + INEP + CNEFE CEPs) + national-core.zip. Install any state locally with \`risco dados baixar --uf <UF>\`."
+              --notes "Per-UF GeoParquet 1.1 snapshots (all 27 UFs: SGB R3/R4 + Suscetibilidade + BATER + ANA + ANM + Censo 2022 + CNES + INEP + CNEFE CEPs) + national-core.zip + web-pmtiles-wasm-pack.zip. Install any state locally with \`risco dados baixar --uf <UF>\`."
           fi

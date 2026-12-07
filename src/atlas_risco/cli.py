@@ -570,13 +570,17 @@ def dados_atualizar_dou_cmd(
     default=None,
     help="Empacotar web-pmtiles-wasm-pack.zip.",
 )
-@click.option("--max-zoom", type=int, default=14, show_default=True)
+@click.option("--max-zoom", type=int, default=12, show_default=True)
+@click.option("--simplify-tol", type=float, default=0.0001, show_default=True)
+@click.option("--snapshot-tag", type=str, default=None, help="Tag opcional do snapshot (padrão: manifest local).")
 @click.pass_context
 def dados_compilar_web_nacional_cmd(
     ctx: click.Context,
     out_dir: Path,
     package_zip: Path | None,
     max_zoom: int,
+    simplify_tol: float,
+    snapshot_tag: str | None,
 ) -> None:
     """Compila pirâmide vetorial PMTiles e Parquets escalares DuckDB-Wasm para o Brasil inteiro."""
     from atlas_risco.etl.build_pmtiles import build_national_web_pack
@@ -588,8 +592,9 @@ def dados_compilar_web_nacional_cmd(
             engine._explicit_states_dir,
             out_dir,
             package_zip=package_zip,
-            snapshot_tag=engine.snapshot_tag,
+            snapshot_tag=snapshot_tag or engine.snapshot_tag,
             max_zoom=max_zoom,
+            simplify_tol=simplify_tol,
         )
     except Exception as exc:
         raise click.ClickException(str(exc)) from exc
