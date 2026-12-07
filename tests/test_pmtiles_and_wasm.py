@@ -58,6 +58,31 @@ def _create_wbs10_workspace(base_dir: Path) -> tuple[Path, Path]:
                 0.81, 'Muito Alto', 0.85, 0.90, 0.86, 'Muito Alto', 0.93, 'Muito Alto',
                 0.22, 'Baixo', 0.24, 0.28, 0.25, 'Baixo', 0.31, 'Baixo',
                 ST_GeomFromText('POLYGON((-49.20 -27.05, -48.95 -27.05, -48.95 -26.80, -49.20 -26.80, -49.20 -27.05))')
+            UNION ALL
+            SELECT 4314902, 'Porto Alegre', 'RS', TRUE, TRUE, TRUE, 1332845, 520000, 120000, 42000, -51.2177, -30.0346,
+                {{'xmin': -51.30, 'ymin': -30.25, 'xmax': -51.05, 'ymax': -29.95}},
+                0.30, 'Baixo', 0.32, 0.34, 0.33, 'Baixo', 0.36, 'Baixo', 0.70, 'Alto', 0.72, 0.75, 0.73, 'Alto', 0.78, 'Alto', 0.25, 'Baixo', 0.26, 0.28, 0.27, 'Baixo', 0.30, 'Baixo',
+                ST_GeomFromText('POLYGON((-51.30 -30.25, -51.05 -30.25, -51.05 -29.95, -51.30 -29.95, -51.30 -30.25))')
+            UNION ALL
+            SELECT 3550704, 'São Sebastião', 'SP', TRUE, TRUE, TRUE, 81595, 29000, 19000, 6200, -45.4097, -23.7964,
+                {{'xmin': -45.65, 'ymin': -23.85, 'xmax': -45.30, 'ymax': -23.65}},
+                0.75, 'Alto', 0.78, 0.82, 0.79, 'Alto', 0.85, 'Muito Alto', 0.65, 'Alto', 0.68, 0.72, 0.69, 'Alto', 0.75, 'Alto', 0.30, 'Baixo', 0.32, 0.35, 0.33, 'Baixo', 0.37, 'Médio',
+                ST_GeomFromText('POLYGON((-45.65 -23.85, -45.30 -23.85, -45.30 -23.65, -45.65 -23.65, -45.65 -23.85))')
+            UNION ALL
+            SELECT 2611606, 'Recife', 'PE', TRUE, TRUE, TRUE, 1488920, 560000, 210000, 74000, -34.8770, -8.0476,
+                {{'xmin': -34.98, 'ymin': -8.15, 'xmax': -34.82, 'ymax': -7.95}},
+                0.68, 'Alto', 0.70, 0.73, 0.71, 'Alto', 0.76, 'Alto', 0.78, 'Alto', 0.80, 0.84, 0.81, 'Muito Alto', 0.87, 'Muito Alto', 0.50, 'Médio', 0.53, 0.58, 0.55, 'Médio', 0.62, 'Alto',
+                ST_GeomFromText('POLYGON((-34.98 -8.15, -34.82 -8.15, -34.82 -7.95, -34.98 -7.95, -34.98 -8.15))')
+            UNION ALL
+            SELECT 2704302, 'Maceió', 'AL', TRUE, TRUE, TRUE, 957916, 350000, 145000, 51000, -35.7350, -9.6658,
+                {{'xmin': -35.85, 'ymin': -9.76, 'xmax': -35.65, 'ymax': -9.55}},
+                0.60, 'Médio', 0.62, 0.66, 0.63, 'Alto', 0.69, 'Alto', 0.64, 'Alto', 0.66, 0.70, 0.67, 'Alto', 0.74, 'Alto', 0.45, 'Médio', 0.48, 0.52, 0.49, 'Médio', 0.55, 'Médio',
+                ST_GeomFromText('POLYGON((-35.85 -9.76, -35.65 -9.76, -35.65 -9.55, -35.85 -9.55, -35.85 -9.76))')
+            UNION ALL
+            SELECT 3109006, 'Brumadinho', 'MG', TRUE, TRUE, TRUE, 38915, 14000, 6200, 2100, -44.1997, -20.1436,
+                {{'xmin': -44.30, 'ymin': -20.25, 'xmax': -44.05, 'ymax': -20.00}},
+                0.45, 'Médio', 0.47, 0.51, 0.48, 'Médio', 0.54, 'Médio', 0.52, 'Médio', 0.54, 0.58, 0.55, 'Médio', 0.61, 'Alto', 0.42, 'Médio', 0.45, 0.49, 0.46, 'Médio', 0.52, 'Médio',
+                ST_GeomFromText('POLYGON((-44.30 -20.25, -44.05 -20.25, -44.05 -20.00, -44.30 -20.00, -44.30 -20.25))')
         ) TO '{data_dir / "municipalities_br.parquet"}' (FORMAT PARQUET)
         """
     )
@@ -326,3 +351,89 @@ def test_build_national_web_pack_and_cli(
     )
     assert res.exit_code == 0, res.output
     assert (cli_out / "atlas_risco_br.pmtiles").exists()
+
+
+def test_pmtiles_range_cors_and_municipality_search_and_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from starlette.testclient import TestClient
+
+    from atlas_risco.engine import AtlasEngine
+    from atlas_risco.etl.build_pmtiles import build_national_web_pack
+    from atlas_risco.web.exporter import export_static_site
+    from atlas_risco.web.server import create_app
+
+    _install_tippecanoe_fallback_if_missing(monkeypatch)
+    data_dir, states_dir = _create_wbs10_workspace(tmp_path)
+    web_pack = tmp_path / "web_national"
+    build_national_web_pack(data_dir, states_dir, web_pack, max_zoom=12)
+
+    monkeypatch.setenv("ATLAS_RISCO_WEB_PACK_DIR", str(web_pack))
+    engine = AtlasEngine(data_dir=data_dir, states_dir=states_dir)
+    app = create_app(engine)
+    client = TestClient(app)
+
+    # 1. Municipality search (accent-insensitive + City/UF + IBGE code)
+    r_pet = client.get("/api/municipalities", params={"q": "petrop"})
+    assert r_pet.status_code == 200
+    assert r_pet.json()["results"][0]["code_muni"] == 3303906
+
+    r_blu = client.get("/api/municipalities", params={"q": "Blumenau/SC"})
+    assert r_blu.status_code == 200
+    blu_hit = r_blu.json()["results"][0]
+    assert blu_hit["code_muni"] == 4202404
+    assert blu_hit["has_uf_pack"] is True
+
+    r_mcz = client.get("/api/municipalities", params={"q": "Maceio/AL"})
+    assert r_mcz.status_code == 200
+    assert r_mcz.json()["results"][0]["code_muni"] == 2704302
+
+    # 2. Bootstrap exposes PMTiles & DuckDB-Wasm capability flags
+    r_boot = client.get("/api/bootstrap")
+    assert r_boot.status_code == 200
+    boot = r_boot.json()
+    assert len(boot["cities"]) == 6
+    assert boot["has_pmtiles"] is True
+    assert boot["pmtiles_url"] == "/api/pmtiles"
+    assert boot["has_duckdb_wasm"] is True
+    assert boot["installed_uf_count"] == 1
+
+    # 3. HTTP Range & CORS on /api/pmtiles and /data/*.parquet
+    r_head = client.head("/api/pmtiles", headers={"Origin": "https://example.org"})
+    assert r_head.status_code == 200
+    assert r_head.headers.get("accept-ranges") == "bytes"
+    assert r_head.headers.get("access-control-allow-origin") == "*"
+
+    r_range = client.get(
+        "/api/pmtiles",
+        headers={"Range": "bytes=0-63", "Origin": "https://example.org"},
+    )
+    assert r_range.status_code == 206
+    assert r_range.headers.get("accept-ranges") == "bytes"
+    assert r_range.headers.get("content-range", "").startswith("bytes 0-63/")
+    assert r_range.headers.get("access-control-allow-origin") == "*"
+    assert r_range.content[:8] == b"PMTiles\x03"
+    assert len(r_range.content) == 64
+
+    r_bad = client.get("/api/pmtiles", headers={"Range": "bytes=999999999-1000000100"})
+    assert r_bad.status_code == 416
+
+    r_pq = client.get("/data/muni_index_br.parquet", headers={"Range": "bytes=0-3"})
+    assert r_pq.status_code == 206
+    assert r_pq.content == b"PAR1"
+
+    # 4. Static exporter copies PMTiles + 6 Parquets + rewrites bootstrap
+    site_out = tmp_path / "site_out"
+    exp = export_static_site(
+        engine, out_dir=site_out, refresh_live=False, web_pack_dir=web_pack
+    )
+    assert len(exp["cities_exported"]) == 6
+    assert "atlas_risco_br.pmtiles" in exp["copied_pack_files"]
+    assert (site_out / "data" / "atlas_risco_br.pmtiles").is_file()
+    static_boot = json.loads((site_out / "data" / "bootstrap.json").read_text(encoding="utf-8"))
+    assert len(static_boot["cities"]) == 6
+    assert static_boot["has_pmtiles"] is True
+    assert static_boot["pmtiles_url"] == "./data/atlas_risco_br.pmtiles"
+    assert static_boot["has_duckdb_wasm"] is True
+    assert "pmtiles@" in (site_out / "index.html").read_text(encoding="utf-8")
+

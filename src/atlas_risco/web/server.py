@@ -1,23 +1,102 @@
-"""Starlette + Uvicorn local server for `risco mapa` (zero extra deps beyond mcp)."""
+"""Lightweight Starlette + Uvicorn local server for the MapLibre interactive explorer."""
 
 from __future__ import annotations
 
+import mimetypes
+import re
+from collections.abc import Iterator
 from importlib import resources
 from pathlib import Path
 
 import uvicorn
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from atlas_risco.constants import is_offline_mode
 from atlas_risco.engine import AtlasEngine
 
+_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+
 
 def _static_dir() -> Path:
     return Path(str(resources.files("atlas_risco").joinpath("web").joinpath("static")))
+
+
+def _iter_file_range(file_path: Path, start: int, length: int, chunk_size: int = 65536) -> Iterator[bytes]:
+    with file_path.open("rb") as fh:
+        fh.seek(start)
+        remaining = length
+        while remaining > 0:
+            chunk = fh.read(min(chunk_size, remaining))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+            yield chunk
+
+
+def _serve_range_file(request: Request, file_path: Path, media_type: str) -> Response:
+    total = file_path.stat().st_size
+    base_headers = {
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "public, max-age=300",
+    }
+    range_header = request.headers.get("range")
+    if range_header:
+        match = _RANGE_RE.match(range_header.strip())
+        if not match or (not match.group(1) and not match.group(2)):
+            return Response(
+                status_code=416,
+                headers={"Content-Range": f"bytes */{total}", "Accept-Ranges": "bytes"},
+            )
+        start_raw, end_raw = match.group(1), match.group(2)
+        if not start_raw:
+            suffix = int(end_raw)
+            if suffix <= 0 or total == 0:
+                return Response(
+                    status_code=416,
+                    headers={"Content-Range": f"bytes */{total}", "Accept-Ranges": "bytes"},
+                )
+            start = max(0, total - suffix)
+            end = total - 1
+        else:
+            start = int(start_raw)
+            end = int(end_raw) if end_raw else total - 1
+            if start >= total or start > end:
+                return Response(
+                    status_code=416,
+                    headers={"Content-Range": f"bytes */{total}", "Accept-Ranges": "bytes"},
+                )
+            end = min(end, total - 1)
+
+        length = end - start + 1
+        headers = {
+            **base_headers,
+            "Content-Range": f"bytes {start}-{end}/{total}",
+            "Content-Length": str(length),
+        }
+        if request.method == "HEAD":
+            return Response(status_code=206, media_type=media_type, headers=headers)
+        return StreamingResponse(
+            _iter_file_range(file_path, start, length),
+            status_code=206,
+            media_type=media_type,
+            headers=headers,
+        )
+
+    headers = {**base_headers, "Content-Length": str(total)}
+    if request.method == "HEAD":
+        return Response(status_code=200, media_type=media_type, headers=headers)
+    return StreamingResponse(
+        _iter_file_range(file_path, 0, total),
+        status_code=200,
+        media_type=media_type,
+        headers=headers,
+    )
 
 
 def create_app(engine: AtlasEngine) -> Starlette:
@@ -28,6 +107,14 @@ def create_app(engine: AtlasEngine) -> Starlette:
 
     def api_bootstrap(_request: Request) -> JSONResponse:
         return JSONResponse(engine.get_web_bootstrap())
+
+    def api_municipalities(request: Request) -> JSONResponse:
+        q = request.query_params.get("q", "")
+        try:
+            limit = max(1, min(50, int(request.query_params.get("limit", "15"))))
+        except ValueError:
+            limit = 15
+        return JSONResponse({"results": engine.search_municipalities(q, limit=limit)})
 
     def api_city(request: Request) -> JSONResponse:
         code_muni = int(request.path_params["code_muni"])
@@ -67,15 +154,48 @@ def create_app(engine: AtlasEngine) -> Starlette:
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
 
+    def api_pmtiles(request: Request) -> Response:
+        pack_dir = engine._web_pack_dir()
+        if pack_dir is None:
+            return JSONResponse({"error": "PMTiles pack not compiled"}, status_code=404)
+        pm_path = pack_dir / "atlas_risco_br.pmtiles"
+        if not pm_path.is_file():
+            return JSONResponse({"error": "PMTiles file missing"}, status_code=404)
+        return _serve_range_file(request, pm_path, "application/vnd.pmtiles")
+
+    def api_data_file(request: Request) -> Response:
+        pack_dir = engine._web_pack_dir()
+        if pack_dir is None:
+            return JSONResponse({"error": "Web pack directory not configured"}, status_code=404)
+        rel = str(request.path_params["filename"]).lstrip("/")
+        root = pack_dir.resolve()
+        target = (root / rel).resolve()
+        if not target.is_relative_to(root) or not target.is_file():
+            return JSONResponse({"error": "Asset not found"}, status_code=404)
+        mime, _ = mimetypes.guess_type(target.name)
+        return _serve_range_file(request, target, mime or "application/octet-stream")
+
     routes = [
         Route("/", index),
         Route("/api/bootstrap", api_bootstrap),
+        Route("/api/municipalities", api_municipalities),
         Route("/api/city/{code_muni:int}", api_city),
         Route("/api/live/{code_muni:int}", api_live),
         Route("/api/check", api_check),
+        Route("/api/pmtiles", api_pmtiles, methods=["GET", "HEAD"]),
+        Route("/data/{filename:path}", api_data_file, methods=["GET", "HEAD"]),
         Mount("/static", StaticFiles(directory=str(static_path)), name="static"),
     ]
-    return Starlette(routes=routes)
+    middleware = [
+        Middleware(
+            CORSMiddleware,
+            allow_origins=["*"],
+            allow_methods=["GET", "HEAD", "OPTIONS"],
+            allow_headers=["*"],
+            expose_headers=["Accept-Ranges", "Content-Range", "Content-Length", "ETag"],
+        )
+    ]
+    return Starlette(routes=routes, middleware=middleware)
 
 
 def run_server(engine: AtlasEngine, *, host: str = "127.0.0.1", port: int = 8765) -> None:

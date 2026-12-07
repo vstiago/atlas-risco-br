@@ -24,13 +24,16 @@
     <nav class="city-switcher" id="city-switcher" aria-label="Municípios piloto"></nav>
 
     <form class="search-form" id="search-form" role="search">
-      <label class="sr-only" for="search-input">Buscar CEP ou coordenadas</label>
-      <input
-        id="search-input"
-        type="text"
-        placeholder="CEP (ex: 25685-000) ou lat, lon"
-        autocomplete="off"
-      />
+      <label class="sr-only" for="search-input">Buscar município, CEP ou coordenadas</label>
+      <div class="search-input-wrap">
+        <input
+          id="search-input"
+          type="text"
+          placeholder="Município (5.570), CEP ou lat, lon"
+          autocomplete="off"
+        />
+        <ul id="search-suggestions" class="search-suggestions" role="listbox" hidden></ul>
+      </div>
       <button id="search-btn" type="submit">Verificar</button>
     </form>
   </header>
@@ -114,6 +117,7 @@
   </footer>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

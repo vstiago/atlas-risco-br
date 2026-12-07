@@ -24,10 +24,12 @@ const FALLBACK_RASTER_STYLE = {
 
 const state = {
   isStaticMode: false,
+  isNationalView: false,
   bootstrap: null,
   currentCodeMuni: null,
   cityBundle: null,
   liveBundle: null,
+  nationalLive: null,
   simRainMm: null,
   selectedPointReport: null,
   map: null,
@@ -35,7 +37,21 @@ const state = {
   fallbackApplied: false,
   selectReqId: 0,
   searchMarker: null,
+  suggestTimer: null,
+  pmtilesRegistered: false,
 };
+
+function absUrl(urlOrPath) {
+  return new URL(urlOrPath, window.location.href).href;
+}
+
+function registerPmtilesProtocol() {
+  if (!state.pmtilesRegistered && window.pmtiles && typeof maplibregl?.addProtocol === "function") {
+    const protocol = new window.pmtiles.Protocol();
+    maplibregl.addProtocol("pmtiles", protocol.tile);
+    state.pmtilesRegistered = true;
+  }
+}
 
 function fmtNum(n) {
   return typeof n === "number" ? n.toLocaleString("pt-BR") : "—";
@@ -164,6 +180,20 @@ async function fetchModeJson(apiUrl, staticUrl) {
 function renderCitySwitcher() {
   const container = document.getElementById("city-switcher");
   if (!container || !state.bootstrap?.cities) return;
+
+  let brBtn = document.getElementById("brazil-overview-btn");
+  if (!brBtn) {
+    brBtn = document.createElement("button");
+    brBtn.type = "button";
+    brBtn.id = "brazil-overview-btn";
+    brBtn.className = "city-pill brazil-pill";
+    brBtn.textContent = "Brasil (27 UFs)";
+    brBtn.addEventListener("click", () => selectBrazilOverview());
+    container.appendChild(brBtn);
+  }
+  brBtn.classList.toggle("active", Boolean(state.isNationalView));
+  brBtn.setAttribute("aria-pressed", state.isNationalView ? "true" : "false");
+
   for (const c of state.bootstrap.cities) {
     let btn = document.getElementById(`city-btn-${c.code_muni}`);
     if (!btn) {
@@ -176,35 +206,53 @@ function renderCitySwitcher() {
       btn.addEventListener("click", () => selectCity(c.code_muni));
       container.appendChild(btn);
     }
-    const isActive = Number(btn.dataset.codeMuni) === state.currentCodeMuni;
+    const isActive = !state.isNationalView && Number(btn.dataset.codeMuni) === state.currentCodeMuni;
     btn.classList.toggle("active", isActive);
     btn.setAttribute("aria-pressed", isActive ? "true" : "false");
   }
 }
 
+function syncPmtilesFilters(m) {
+  const excludeMuni =
+    !state.isNationalView && state.cityBundle && state.currentCodeMuni
+      ? ["!=", ["get", "code_muni"], state.currentCodeMuni]
+      : null;
+  for (const lid of ["pm-hazards-fill", "pm-hazards-outline", "pm-dams-circle", "pm-facilities-circle"]) {
+    if (m.getLayer(lid)) m.setFilter(lid, excludeMuni);
+  }
+}
+
 function updateMapSources() {
-  if (!state.mapReady || !state.cityBundle) return;
+  if (!state.mapReady || !state.map) return;
   const m = state.map;
+  const emptyFc = { type: "FeatureCollection", features: [] };
+
+  syncPmtilesFilters(m);
+
+  if (!state.cityBundle) {
+    m.getSource("hazards")?.setData(emptyFc);
+    m.getSource("facilities")?.setData(emptyFc);
+    m.getSource("dams")?.setData(emptyFc);
+    m.getSource("gauges")?.setData(state.nationalLive?.gauges_geojson || emptyFc);
+    m.getSource("inmet")?.setData(state.nationalLive?.inmet_geojson || emptyFc);
+    return;
+  }
 
   const hazData = enrichHazardGeoJSON(state.cityBundle.hazards_geojson);
   m.getSource("hazards")?.setData(hazData);
   m.getSource("facilities")?.setData(state.cityBundle.facilities_geojson);
   m.getSource("dams")?.setData(state.cityBundle.dams_geojson);
-  m.getSource("gauges")?.setData(
-    state.liveBundle?.gauges_geojson || { type: "FeatureCollection", features: [] }
-  );
-  m.getSource("inmet")?.setData(
-    state.liveBundle?.inmet_geojson || { type: "FeatureCollection", features: [] }
-  );
+  m.getSource("gauges")?.setData(state.liveBundle?.gauges_geojson || emptyFc);
+  m.getSource("inmet")?.setData(state.liveBundle?.inmet_geojson || emptyFc);
 }
 
 function syncLayerVisibility() {
   if (!state.mapReady) return;
   const m = state.map;
   const toggleMap = {
-    "layer-hazards": ["hazards-fill", "hazards-outline"],
-    "layer-dams": ["dams-circle"],
-    "layer-facilities": ["facilities-circle"],
+    "layer-hazards": ["hazards-fill", "hazards-outline", "pm-hazards-fill", "pm-hazards-outline"],
+    "layer-dams": ["dams-circle", "pm-dams-circle"],
+    "layer-facilities": ["facilities-circle", "pm-facilities-circle"],
     "layer-gauges": ["gauges-circle", "gauges-label"],
     "layer-inmet": ["inmet-fill", "inmet-outline"],
   };
@@ -219,7 +267,42 @@ function syncLayerVisibility() {
 
 function renderInspector() {
   const el = document.getElementById("inspector-content");
-  if (!state.cityBundle) return;
+  if (!state.cityBundle) {
+    if (!state.isNationalView) return;
+    const ufCount = state.bootstrap?.installed_uf_count ?? 27;
+    const muniCount = state.bootstrap?.total_municipalities ?? 5570;
+    const nl = state.nationalLive?.summary;
+    el.innerHTML = `
+      <section class="panel-section">
+        <div class="section-title">
+          <span>Brasil — Panorama Nacional</span>
+          <span class="status-badge ok">${ufCount} UFs · ${fmtNum(muniCount)} municípios</span>
+        </div>
+        <div class="stat-grid">
+          <div class="stat-cell">
+            <span class="stat-label">Pirâmide Vetorial</span>
+            <span class="stat-value">${state.bootstrap?.has_pmtiles ? "PMTiles v3" : "GeoJSON Piloto"}</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">Motor Browser Zero-PII</span>
+            <span class="stat-value">${state.bootstrap?.has_duckdb_wasm ? "DuckDB-Wasm" : "API Local"}</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">Alertas Nacionais (CEMADEN/INMET)</span>
+            <span class="stat-value">${nl ? fmtNum((nl.active_cemaden_alerts_count || 0) + (nl.active_inmet_alerts_count || 0)) : "—"}</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-label">Pluviômetros ≥ 30 mm (24h)</span>
+            <span class="stat-value">${nl ? fmtNum(nl.gauges_over_30mm_count || 0) : "—"}</span>
+          </div>
+        </div>
+        <p class="caveat-box" style="margin-top:8px;">
+          Use a busca no topo para qualquer um dos 5.570 municípios, digite um CEP (8 dígitos) ou clique em um município no mapa para carregar polígonos R3/R4/BATER, Censo 2022, projeções AdaptaBrasil 2030/2050 e portarias DOU.
+        </p>
+      </section>
+    `;
+    return;
+  }
 
   const prof = state.cityBundle.profile;
   const exp = state.cityBundle.exposure;
@@ -470,11 +553,134 @@ function renderInspector() {
   });
 }
 
+async function fetchMunicipalities(query) {
+  const q = (query || "").trim();
+  if (!q) return [];
+  if (!state.isStaticMode) {
+    try {
+      const resp = await fetch(`/api/municipalities?q=${encodeURIComponent(q)}&limit=12`, { cache: "no-store" });
+      if (resp.ok) {
+        const data = await resp.json();
+        return data.results || [];
+      }
+    } catch (_) {
+      // Fallback below
+    }
+  }
+  if (state.bootstrap?.has_duckdb_wasm && window.AtlasDuckDB?.searchMunicipalities) {
+    try {
+      return await window.AtlasDuckDB.searchMunicipalities(q, 12);
+    } catch (_) {
+      // Fallback to pilot list
+    }
+  }
+  const norm = (s) =>
+    String(s || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toUpperCase();
+  const qn = norm(q);
+  return (state.bootstrap?.cities || [])
+    .filter((c) => norm(c.name_muni).includes(qn) || String(c.code_muni).startsWith(q))
+    .slice(0, 12);
+}
+
+function clearSuggestions() {
+  const list = document.getElementById("search-suggestions");
+  if (list) {
+    list.innerHTML = "";
+    list.hidden = true;
+  }
+}
+
+function renderSuggestions(items) {
+  const list = document.getElementById("search-suggestions");
+  if (!list) return;
+  if (!items || items.length === 0) {
+    clearSuggestions();
+    return;
+  }
+  list.innerHTML = items
+    .map(
+      (m) => `
+      <li class="search-suggestion-item" role="option" tabindex="0" data-code-muni="${m.code_muni}">
+        <span><strong>${escapeHtml(m.name_muni)}/${escapeHtml(m.uf)}</strong></span>
+        <span class="suggest-meta">${m.is_pilot ? "Piloto" : m.has_uf_pack ? "UF Mapeada" : "Nacional"} · ${m.code_muni}</span>
+      </li>`
+    )
+    .join("");
+  list.hidden = false;
+  list.querySelectorAll(".search-suggestion-item").forEach((el) => {
+    const pick = () => {
+      const cm = Number(el.getAttribute("data-code-muni"));
+      clearSuggestions();
+      const input = document.getElementById("search-input");
+      if (input) input.blur();
+      selectCity(cm);
+    };
+    el.addEventListener("click", pick);
+    el.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        pick();
+      }
+    });
+  });
+}
+
+function setupAutocomplete() {
+  const input = document.getElementById("search-input");
+  if (!input) return;
+  input.addEventListener("input", () => {
+    const val = input.value.trim();
+    if (state.suggestTimer) clearTimeout(state.suggestTimer);
+    if (val.length < 2 || /^-?\d+\.\d+/.test(val) || val.replace(/\D/g, "").length === 8) {
+      clearSuggestions();
+      return;
+    }
+    state.suggestTimer = setTimeout(async () => {
+      const hits = await fetchMunicipalities(val);
+      if (document.activeElement === input || hits.length > 0) {
+        renderSuggestions(hits);
+      }
+    }, 150);
+  });
+  document.addEventListener("click", (ev) => {
+    const form = document.getElementById("search-form");
+    if (form && !form.contains(ev.target)) clearSuggestions();
+  });
+}
+
+function selectBrazilOverview() {
+  state.selectReqId++;
+  state.isNationalView = true;
+  state.currentCodeMuni = null;
+  state.cityBundle = null;
+  state.liveBundle = null;
+  state.selectedPointReport = null;
+  clearSuggestions();
+  if (state.searchMarker) {
+    state.searchMarker.remove();
+    state.searchMarker = null;
+  }
+  renderCitySwitcher();
+  if (state.mapReady && state.map) {
+    state.map.stop();
+    state.map.flyTo({ center: [-52.5, -14.5], zoom: 4.1, essential: true });
+    ensureCustomLayers(state.map);
+    updateMapSources();
+    syncLayerVisibility();
+  }
+  renderInspector();
+}
+
 async function selectCity(codeMuni) {
   const targetMuni = Number(codeMuni);
   const reqId = ++state.selectReqId;
+  state.isNationalView = false;
   state.currentCodeMuni = targetMuni;
   state.selectedPointReport = null;
+  clearSuggestions();
   if (state.searchMarker) {
     state.searchMarker.remove();
     state.searchMarker = null;
@@ -653,6 +859,7 @@ async function handleSearchSubmit(ev) {
   ev.preventDefault();
   const q = document.getElementById("search-input").value.trim();
   if (!q) return;
+  clearSuggestions();
 
   const coordMatch = q.match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/);
   if (coordMatch) {
@@ -680,12 +887,134 @@ async function handleSearchSubmit(ev) {
       return;
     }
   }
+
+  const hits = await fetchMunicipalities(q);
+  if (hits.length > 0) {
+    await selectCity(hits[0].code_muni);
+    return;
+  }
+
   showInspectorMessage(
-    "Informe um CEP de 8 dígitos do município selecionado ou coordenadas <code>lat, lon</code> (ex.: -22.505, -43.178)."
+    "Município não encontrado. Informe um nome de município (ex.: Blumenau/SC), CEP de 8 dígitos ou coordenadas <code>lat, lon</code>."
   );
 }
 
 function ensureCustomLayers(map) {
+  if (state.bootstrap?.has_pmtiles && state.bootstrap?.pmtiles_url && !map.getSource("atlas_pm")) {
+    registerPmtilesProtocol();
+    map.addSource("atlas_pm", {
+      type: "vector",
+      url: "pmtiles://" + absUrl(state.bootstrap.pmtiles_url),
+    });
+  }
+
+  if (map.getSource("atlas_pm")) {
+    if (!map.getLayer("pm-munis-fill")) {
+      map.addLayer({
+        id: "pm-munis-fill",
+        type: "fill",
+        source: "atlas_pm",
+        "source-layer": "municipalities",
+        maxzoom: 11,
+        paint: {
+          "fill-color": [
+            "case",
+            ["boolean", ["get", "has_uf_pack"], false], "#0284c7",
+            "#94a3b8",
+          ],
+          "fill-opacity": [
+            "case",
+            ["boolean", ["get", "has_uf_pack"], false], 0.08,
+            0.04,
+          ],
+        },
+      });
+    }
+    if (!map.getLayer("pm-munis-outline")) {
+      map.addLayer({
+        id: "pm-munis-outline",
+        type: "line",
+        source: "atlas_pm",
+        "source-layer": "municipalities",
+        maxzoom: 11,
+        paint: {
+          "line-color": "#64748b",
+          "line-width": 0.65,
+          "line-opacity": 0.4,
+        },
+      });
+    }
+    if (!map.getLayer("pm-hazards-fill")) {
+      map.addLayer({
+        id: "pm-hazards-fill",
+        type: "fill",
+        source: "atlas_pm",
+        "source-layer": "hazards",
+        paint: {
+          "fill-color": [
+            "case",
+            ["==", ["get", "hazard_category"], "dam_breach_zas"], "#991b1b",
+            ["==", ["get", "hazard_category"], "erosion_subsidence"], "#b45309",
+            ["in", ["get", "hazard_category"], ["literal", ["flood", "flash_flood"]]], "#0369a1",
+            "#c2410c",
+          ],
+          "fill-opacity": [
+            "case",
+            ["in", ["get", "risk_tier"], ["literal", ["R4_very_high", "zas_self_rescue"]]], 0.44,
+            0.28,
+          ],
+        },
+      });
+    }
+    if (!map.getLayer("pm-hazards-outline")) {
+      map.addLayer({
+        id: "pm-hazards-outline",
+        type: "line",
+        source: "atlas_pm",
+        "source-layer": "hazards",
+        paint: {
+          "line-color": "#7c2d12",
+          "line-width": 0.9,
+          "line-opacity": 0.65,
+        },
+      });
+    }
+    if (!map.getLayer("pm-dams-circle")) {
+      map.addLayer({
+        id: "pm-dams-circle",
+        type: "circle",
+        source: "atlas_pm",
+        "source-layer": "dams",
+        paint: {
+          "circle-radius": 4.5,
+          "circle-color": "#7f1d1d",
+          "circle-stroke-width": 1.2,
+          "circle-stroke-color": "#ffffff",
+        },
+      });
+    }
+    if (!map.getLayer("pm-facilities-circle")) {
+      map.addLayer({
+        id: "pm-facilities-circle",
+        type: "circle",
+        source: "atlas_pm",
+        "source-layer": "facilities",
+        paint: {
+          "circle-radius": 4,
+          "circle-color": [
+            "match",
+            ["get", "facility_type"],
+            "hospital_upa", "#be123c",
+            "ubs_health_clinic", "#0d9488",
+            "#1d4ed8",
+          ],
+          "circle-stroke-width": 1,
+          "circle-stroke-color": "#ffffff",
+        },
+      });
+    }
+  }
+
   const emptyFc = { type: "FeatureCollection", features: [] };
   for (const sid of ["hazards", "inmet", "dams", "facilities", "gauges"]) {
     if (!map.getSource(sid)) {
@@ -823,6 +1152,7 @@ function ensureCustomLayers(map) {
 }
 
 function initMap() {
+  registerPmtilesProtocol();
   const map = new maplibregl.Map({
     container: "map",
     style: "https://tiles.openfreemap.org/styles/positron",
@@ -846,10 +1176,8 @@ function initMap() {
   map.on("style.load", () => {
     if (!state.mapReady) return;
     ensureCustomLayers(map);
-    if (state.cityBundle) {
-      updateMapSources();
-      syncLayerVisibility();
-    }
+    updateMapSources();
+    syncLayerVisibility();
   });
 
   map.on("load", () => {
@@ -857,12 +1185,24 @@ function initMap() {
     ensureCustomLayers(map);
 
     map.on("click", (ev) => {
+      if (state.isNationalView && map.getZoom() < 7.5 && map.getLayer("pm-munis-fill")) {
+        const feats = map.queryRenderedFeatures(ev.point, { layers: ["pm-munis-fill"] });
+        const cm = feats?.[0]?.properties?.code_muni;
+        if (cm) {
+          selectCity(cm);
+          return;
+        }
+      }
       handleQueryPoint(ev.lngLat.lng, ev.lngLat.lat);
     });
 
     if (state.cityBundle) {
       const prof = state.cityBundle.profile;
       map.jumpTo({ center: [prof.centroid_lon, prof.centroid_lat], zoom: 11.4 });
+      updateMapSources();
+      syncLayerVisibility();
+    } else if (state.isNationalView) {
+      map.jumpTo({ center: [-52.5, -14.5], zoom: 4.1 });
       updateMapSources();
       syncLayerVisibility();
     }
@@ -873,10 +1213,17 @@ function initMap() {
 
 async function bootstrap() {
   state.bootstrap = await detectBootstrap();
-  document.getElementById("snapshot-label").textContent =
-    `${state.bootstrap.snapshot_tag} · ${state.isStaticMode ? "Modo Estático" : "Motor DuckDB Local"}`;
+  const modeParts = [
+    state.bootstrap.snapshot_tag,
+    state.isStaticMode ? "Modo Estático" : "Motor DuckDB Local",
+  ];
+  if (state.bootstrap.has_pmtiles) {
+    modeParts.push(`PMTiles (${state.bootstrap.installed_uf_count ?? 0} UFs)`);
+  }
+  document.getElementById("snapshot-label").textContent = modeParts.join(" · ");
 
   initMap();
+  setupAutocomplete();
 
   document.getElementById("search-form").addEventListener("submit", handleSearchSubmit);
 

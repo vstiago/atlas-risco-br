@@ -321,13 +321,29 @@ def mapa_cmd(ctx: click.Context, host: str, port: int) -> None:
 @main.command("export-web")
 @click.option("--out-dir", type=click.Path(path_type=Path), required=True, help="Diretório de saída estático.")
 @click.option("--refresh-live", is_flag=True, help="Embutir snapshot ao vivo de chuva e alertas.")
+@click.option(
+    "--web-pack-dir",
+    type=click.Path(path_type=Path),
+    default=None,
+    help="Diretório contendo atlas_risco_br.pmtiles e Parquets DuckDB-Wasm.",
+)
 @click.pass_context
-def export_web_cmd(ctx: click.Context, out_dir: Path, refresh_live: bool) -> None:
+def export_web_cmd(
+    ctx: click.Context,
+    out_dir: Path,
+    refresh_live: bool,
+    web_pack_dir: Path | None,
+) -> None:
     """Exporta site estático pronto para GitHub Pages / Cloudflare Pages."""
     from atlas_risco.web.exporter import export_static_site
 
     engine: AtlasEngine = ctx.obj["engine"]
-    summary = export_static_site(engine, out_dir=out_dir, refresh_live=refresh_live)
+    summary = export_static_site(
+        engine,
+        out_dir=out_dir,
+        refresh_live=refresh_live,
+        web_pack_dir=web_pack_dir,
+    )
     click.echo(json.dumps(summary, ensure_ascii=False, indent=2))
 
 

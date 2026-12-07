@@ -523,3 +523,70 @@ body {
     display: none;
   }
 }
+
+/* WBS 10.2: National overview pill & 5,570-municipality autocomplete dropdown */
+.city-pill.brazil-pill {
+  background: hsl(215, 28%, 22%);
+  color: hsl(210, 40%, 96%);
+  border-color: hsl(215, 30%, 36%);
+  font-weight: 600;
+}
+
+.city-pill.brazil-pill.active {
+  background: hsl(199, 82%, 34%);
+  color: #fff;
+  border-color: hsl(199, 82%, 44%);
+}
+
+.search-input-wrap {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-width: 210px;
+}
+
+.search-input-wrap input {
+  width: 100%;
+}
+
+.search-suggestions {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid hsl(214, 24%, 82%);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+  max-height: 310px;
+  overflow-y: auto;
+  z-index: 60;
+}
+
+.search-suggestion-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+
+.search-suggestion-item:hover,
+.search-suggestion-item:focus {
+  background: hsl(210, 40%, 95%);
+  outline: none;
+}
+
+.suggest-meta {
+  font-size: 0.7rem;
+  font-family: var(--mono);
+  color: hsl(215, 16%, 45%);
+  white-space: nowrap;
+}

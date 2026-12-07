@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -66,6 +68,141 @@ class AtlasEngine:
         self._spatial_ready = False
         self._manifest_cache: dict[str, Any] | None = None
         self._schema_cache: dict[str, set[str]] = {}
+        self._muni_search_cache: tuple[str, list[dict[str, Any]]] | None = None
+
+    def _web_pack_dir(self, explicit: Path | None = None) -> Path | None:
+        candidates: list[Path] = []
+        if explicit is not None:
+            candidates.append(explicit)
+        env_dir = os.environ.get("ATLAS_RISCO_WEB_PACK_DIR", "").strip()
+        if env_dir:
+            candidates.append(Path(env_dir))
+        candidates.append(self.data_dir.parent / "web_national")
+        candidates.append(Path("data/web_national"))
+        seen: set[str] = set()
+        for cand in candidates:
+            key = str(cand)
+            if key in seen:
+                continue
+            seen.add(key)
+            if (cand / "atlas_risco_br.pmtiles").is_file():
+                return cand
+        return None
+
+    def search_municipalities(self, query: str, limit: int = 15) -> list[dict[str, Any]]:
+        """Search across all Brazilian municipalities (5,570+) accent-insensitively."""
+        raw_q = (query or "").strip()
+        if not raw_q:
+            return []
+
+        muni_pq = self._muni_pq()
+        if not muni_pq.exists():
+            return []
+
+        try:
+            mtime = muni_pq.stat().st_mtime_ns
+        except OSError:
+            mtime = 0
+        installed_ufs = sorted(str(p["uf"]).upper() for p in list_installed_uf_packs(self._state_roots()))
+        pack_dir = self._web_pack_dir()
+        idx_pq = (pack_dir / "muni_index_br.parquet") if pack_dir is not None else None
+        idx_mtime = idx_pq.stat().st_mtime_ns if (idx_pq is not None and idx_pq.is_file()) else 0
+        cache_key = f"{muni_pq}:{mtime}:{','.join(installed_ufs)}:{idx_mtime}"
+
+        if self._muni_search_cache is None or self._muni_search_cache[0] != cache_key:
+            con = self._conn()
+            installed_set = set(installed_ufs)
+            pop_overrides: dict[int, int] = {}
+            if idx_pq is not None and idx_pq.is_file():
+                for cm_val, pop_val in con.execute(
+                    f"SELECT code_muni, censo_2022_population FROM read_parquet('{idx_pq}')"
+                ).fetchall():
+                    if pop_val:
+                        pop_overrides[int(cm_val)] = int(pop_val)
+
+            rows = con.execute(
+                f"""
+                SELECT CAST(code_muni AS INTEGER), name_muni, uf,
+                       centroid_lat, centroid_lon, is_pilot,
+                       has_sgb_mapping, has_bater_mapping,
+                       COALESCE(censo_2022_population, 0)
+                FROM read_parquet('{muni_pq}')
+                """
+            ).fetchall()
+            records: list[dict[str, Any]] = []
+            for r in rows:
+                cm = int(r[0])
+                uf_str = str(r[2]).upper()
+                pop_val = max(int(r[8] or 0), pop_overrides.get(cm, 0))
+                records.append(
+                    {
+                        "code_muni": cm,
+                        "code_str": str(cm),
+                        "name_norm": strip_accents(str(r[1])),
+                        "name_muni": str(r[1]),
+                        "uf": uf_str,
+                        "centroid_lat": float(r[3]) if r[3] is not None else None,
+                        "centroid_lon": float(r[4]) if r[4] is not None else None,
+                        "is_pilot": bool(r[5]),
+                        "has_uf_pack": uf_str in installed_set or bool(r[5]),
+                        "has_sgb_mapping": bool(r[6]),
+                        "has_bater_mapping": bool(r[7]),
+                        "_pop": pop_val,
+                    }
+                )
+            self._muni_search_cache = (cache_key, records)
+
+        records = self._muni_search_cache[1]
+        cap = max(1, min(50, int(limit)))
+
+        if raw_q.isdigit():
+            matches = [
+                (0 if rec["code_str"] == raw_q else 1, not rec["has_uf_pack"], -rec["_pop"], rec["name_norm"], rec)
+                for rec in records
+                if rec["code_str"].startswith(raw_q)
+            ]
+        else:
+            uf_filter: str | None = None
+            city_raw = raw_q
+            uf_match = re.match(r"^(.+?)\s*(?:/|-|,)\s*([A-Za-z]{2})$", raw_q)
+            if uf_match:
+                city_raw = uf_match.group(1).strip()
+                uf_filter = uf_match.group(2).strip().upper()
+            q_norm = strip_accents(city_raw)
+            if not q_norm:
+                return []
+            matches = []
+            for rec in records:
+                if uf_filter and rec["uf"] != uf_filter:
+                    continue
+                nm = rec["name_norm"]
+                if nm == q_norm:
+                    rank = 0
+                elif nm.startswith(q_norm):
+                    rank = 1
+                elif f" {q_norm}" in nm:
+                    rank = 2
+                elif q_norm in nm:
+                    rank = 3
+                else:
+                    continue
+                matches.append((rank, not rec["has_uf_pack"], -rec["_pop"], nm, rec))
+
+        matches.sort(key=lambda item: item[:4])
+        return [
+            {
+                "code_muni": m[4]["code_muni"],
+                "name_muni": m[4]["name_muni"],
+                "uf": m[4]["uf"],
+                "centroid_lat": m[4]["centroid_lat"],
+                "centroid_lon": m[4]["centroid_lon"],
+                "is_pilot": m[4]["is_pilot"],
+                "has_uf_pack": m[4]["has_uf_pack"],
+                "has_sgb_mapping": m[4]["has_sgb_mapping"],
+                "has_bater_mapping": m[4]["has_bater_mapping"],
+            }
+            for m in matches[:cap]
+        ]
 
     def _parquet_columns(self, pq_path: Path) -> set[str]:
         if not pq_path.exists():
@@ -1184,15 +1321,53 @@ class AtlasEngine:
     # ------------------------------------------------------------------
     # Web Browser Map Export / API Helpers
     # ------------------------------------------------------------------
-    def get_web_bootstrap(self, city_codes: list[int] | None = None) -> dict[str, Any]:
+    def get_web_bootstrap(
+        self,
+        city_codes: list[int] | None = None,
+        *,
+        web_pack_dir: Path | None = None,
+        static_export: bool = False,
+        has_live_national: bool = False,
+    ) -> dict[str, Any]:
         codes = list(city_codes) if city_codes else list(PILOT_MUNICIPALITIES.keys())
         profiles = [
             self.get_municipality_risk_profile(cm).model_dump(mode="json")
             for cm in codes
         ]
+        pack_dir = self._web_pack_dir(web_pack_dir)
+        has_pmtiles = pack_dir is not None and (pack_dir / "atlas_risco_br.pmtiles").is_file()
+        parquet_names = (
+            "muni_index_br.parquet",
+            "cep_centroids_br.parquet",
+            "s2id_history_br.parquet",
+            "dams_br.parquet",
+            "facilities_exposed_br.parquet",
+            "hazards_mapped_br.parquet",
+        )
+        has_duckdb_wasm = pack_dir is not None and all(
+            (pack_dir / fn).is_file() for fn in parquet_names
+        )
+        total_munis = 0
+        muni_pq = self._muni_pq()
+        if muni_pq.exists():
+            total_munis = int(
+                self._conn().execute(f"SELECT COUNT(*) FROM read_parquet('{muni_pq}')").fetchone()[0]
+            )
+        installed_ufs = list_installed_uf_packs(self._state_roots())
+        pmtiles_url = (
+            "./data/atlas_risco_br.pmtiles"
+            if (static_export and has_pmtiles)
+            else ("/api/pmtiles" if has_pmtiles else None)
+        )
         return {
             "snapshot_tag": self.snapshot_tag,
             "built_at_utc": self._manifest().get("built_at_utc"),
+            "installed_uf_count": len(installed_ufs),
+            "total_municipalities": total_munis,
+            "has_pmtiles": has_pmtiles,
+            "pmtiles_url": pmtiles_url,
+            "has_duckdb_wasm": has_duckdb_wasm,
+            "has_live_national": has_live_national,
             "cities": profiles,
         }
 

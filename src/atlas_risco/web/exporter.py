@@ -18,8 +18,9 @@ def export_static_site(
     out_dir: Path,
     refresh_live: bool = False,
     city_codes: list[int] | None = None,
+    web_pack_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Export standalone static HTML/CSS/JS + per-city GeoJSON & live rain JSON."""
+    """Export standalone static HTML/CSS/JS + PMTiles/Parquet pack & per-city GeoJSON."""
     out_dir.mkdir(parents=True, exist_ok=True)
     data_out = out_dir / "data"
     data_out.mkdir(parents=True, exist_ok=True)
@@ -28,12 +29,17 @@ def export_static_site(
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
 
     static_src = Path(str(resources.files("atlas_risco").joinpath("web").joinpath("static")))
-    for fname in ("index.html", "styles.css", "app.js"):
-        content = (static_src / fname).read_text(encoding="utf-8")
+    for fname in ("index.html", "styles.css", "app.js", "duckdb_client.js"):
+        src_file = static_src / fname
+        if not src_file.exists():
+            continue
+        content = src_file.read_text(encoding="utf-8")
         if fname == "index.html":
             # Rewrite /static/ paths to relative paths for static hosting
-            content = content.replace("/static/styles.css", "./styles.css").replace(
-                "/static/app.js", "./app.js"
+            content = (
+                content.replace("/static/styles.css", "./styles.css")
+                .replace("/static/duckdb_client.js", "./duckdb_client.js")
+                .replace("/static/app.js", "./app.js")
             )
         (out_dir / fname).write_text(content, encoding="utf-8")
 
@@ -42,8 +48,31 @@ def export_static_site(
     if static_copy.exists():
         shutil.rmtree(static_copy)
 
+    resolved_pack = engine._web_pack_dir(web_pack_dir)
+    copied_pack_files: list[str] = []
+    if resolved_pack is not None:
+        pack_candidates = (
+            "atlas_risco_br.pmtiles",
+            "web_manifest.json",
+            "muni_index_br.parquet",
+            "cep_centroids_br.parquet",
+            "s2id_history_br.parquet",
+            "dams_br.parquet",
+            "facilities_exposed_br.parquet",
+            "hazards_mapped_br.parquet",
+        )
+        for fn in pack_candidates:
+            src_fp = resolved_pack / fn
+            if src_fp.exists():
+                shutil.copy2(src_fp, data_out / fn)
+                copied_pack_files.append(fn)
+
     codes = list(city_codes) if city_codes else list(PILOT_MUNICIPALITIES.keys())
-    bootstrap = engine.get_web_bootstrap(city_codes=codes)
+    bootstrap = engine.get_web_bootstrap(
+        city_codes=codes,
+        web_pack_dir=resolved_pack,
+        static_export=True,
+    )
     (data_out / "bootstrap.json").write_text(
         json.dumps(bootstrap, ensure_ascii=False), encoding="utf-8"
     )
@@ -64,5 +93,7 @@ def export_static_site(
         "out_dir": str(out_dir),
         "refresh_live": refresh_live,
         "cities_exported": exported_cities,
+        "web_pack_dir": str(resolved_pack) if resolved_pack is not None else None,
+        "copied_pack_files": copied_pack_files,
         "snapshot_tag": engine.snapshot_tag,
     }
