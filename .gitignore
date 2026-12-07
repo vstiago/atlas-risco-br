@@ -30,3 +30,7 @@ raw_cache/
 .vscode/
 .idea/
 site/
+
+# Nationwide web export packs & PMTiles pyramids
+data/web_national/
+*.pmtiles
