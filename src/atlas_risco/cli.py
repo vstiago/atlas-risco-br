@@ -462,3 +462,29 @@ def dados_verificar_cmd(ctx: click.Context, uf: str | None, as_json: bool) -> No
         click.echo(f"UF={r['uf']} | valid={r['valid']} | snapshot={r.get('snapshot_tag')} | {r['path']}")
         if not r["valid"]:
             raise click.ClickException(f"Falha na verificação SHA-256 para UF={r['uf']}.")
+
+
+@dados_group.command("atualizar-adaptabrasil")
+@click.option(
+    "--cache-dir",
+    type=click.Path(path_type=Path),
+    default=Path("/tmp/atlas_risco_etl_cache"),
+    show_default=True,
+)
+@click.option("--overwrite", is_flag=True, help="Ignorar cache JSON e baixar novamente da API MCTI.")
+@click.pass_context
+def dados_atualizar_adaptabrasil_cmd(
+    ctx: click.Context, cache_dir: Path, overwrite: bool
+) -> None:
+    """Enriquece municipalities_br.parquet com projeções 2030/2050 do AdaptaBrasil MCTI."""
+    from atlas_risco.etl.adaptabrasil import enrich_municipalities_with_adaptabrasil
+
+    engine: AtlasEngine = ctx.obj["engine"]
+    try:
+        res = enrich_municipalities_with_adaptabrasil(
+            engine._muni_pq(), cache_dir, overwrite=overwrite
+        )
+    except Exception as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(json.dumps(res, ensure_ascii=False, indent=2))
+

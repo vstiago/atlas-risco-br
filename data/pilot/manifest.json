@@ -56,10 +56,10 @@
   },
   "files": {
     "municipalities_br.parquet": {
-      "size_bytes": 9956220,
-      "size_mb": 9.495,
+      "size_bytes": 10056765,
+      "size_mb": 9.591,
       "row_count": 5573,
-      "sha256": "92a458ae73c6fd0e87a39b3b3ae4e185f35cbfa5f23e546a18394c128cce55db"
+      "sha256": "987008d4cbd334df6d1f47b1457fa753243c8c6aa4916b5620726e8fe0cb673f"
     },
     "hazard_polygons_pilot.parquet": {
       "size_bytes": 12919748,

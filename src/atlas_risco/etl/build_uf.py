@@ -1198,6 +1198,13 @@ def build_national_core(
             """
         )
 
+        try:
+            from atlas_risco.etl.adaptabrasil import enrich_municipalities_with_adaptabrasil
+
+            enrich_municipalities_with_adaptabrasil(muni_out, cache_dir)
+        except Exception as exc:
+            print(f"   Warning: AdaptaBrasil enrichment skipped ({exc})")
+
         file_meta: dict[str, dict[str, Any]] = {}
         for fn in ("municipalities_br.parquet", "s2id_history_br.parquet"):
             p = out_dir / fn
