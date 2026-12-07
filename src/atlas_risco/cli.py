@@ -433,8 +433,9 @@ def dados_instalar_zip_cmd(
 
 
 @dados_group.command("baixar")
-@click.option("--uf", type=str, default=None, help="Sigla da UF a baixar do GitHub Releases.")
-@click.option("--nacional", is_flag=True, help="Baixar/atualizar núcleo nacional (5.570 municípios + S2iD).")
+@click.option("--uf", type=str, default=None, help="Sigla da UF a baixar do GitHub Releases (ou ALL para todas).")
+@click.option("--nacional", is_flag=True, help="Baixar/atualizar núcleo nacional (5.573 municípios + S2iD/DOU + AdaptaBrasil).")
+@click.option("--todas-ufs", is_flag=True, help="Baixar pacotes vetoriais de todas as 27 UFs.")
 @click.option("--tag", type=str, default="latest", show_default=True)
 @click.option("--repo", type=str, default="vstiago/atlas-risco-br", show_default=True)
 @click.pass_context
@@ -442,26 +443,40 @@ def dados_baixar_cmd(
     ctx: click.Context,
     uf: str | None,
     nacional: bool,
+    todas_ufs: bool,
     tag: str,
     repo: str,
 ) -> None:
     """Baixa pacotes GeoParquet pré-compilados (uf-<UF>.zip ou nacional) do GitHub Releases."""
     from atlas_risco.constants import ALL_UFS, resolve_states_dir
-    from atlas_risco.snapshots import download_uf_pack
+    from atlas_risco.snapshots import download_national_core, download_uf_pack
 
     engine: AtlasEngine = ctx.obj["engine"]
     target_states = engine._explicit_states_dir or resolve_states_dir()
-    if not uf and not nacional:
-        raise click.ClickException("Informe --uf <SIGLA> ou --nacional.")
+    if not uf and not nacional and not todas_ufs:
+        raise click.ClickException("Informe --uf <SIGLA>, --nacional ou --todas-ufs.")
 
-    results: list[dict[str, Any]] = []
-    ufs_to_pull = list(ALL_UFS) if nacional and not uf else ([uf.strip().upper()] if uf else [])
-    for target_uf in ufs_to_pull:
+    payload: dict[str, Any] = {"downloaded": []}
+    if nacional:
         try:
-            results.append(download_uf_pack(target_uf, target_states, repo=repo, tag=tag))
+            payload["national_core"] = download_national_core(engine.data_dir, repo=repo, tag=tag)
         except Exception as exc:
             raise click.ClickException(str(exc)) from exc
-    click.echo(json.dumps({"downloaded": results}, ensure_ascii=False, indent=2))
+
+    ufs_to_pull: list[str] = []
+    if todas_ufs or (uf and uf.strip().upper() == "ALL"):
+        ufs_to_pull = list(ALL_UFS)
+    elif uf:
+        ufs_to_pull = [uf.strip().upper()]
+
+    for target_uf in ufs_to_pull:
+        try:
+            payload["downloaded"].append(
+                download_uf_pack(target_uf, target_states, repo=repo, tag=tag)
+            )
+        except Exception as exc:
+            raise click.ClickException(str(exc)) from exc
+    click.echo(json.dumps(payload, ensure_ascii=False, indent=2))
 
 
 @dados_group.command("verificar")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -49,7 +50,7 @@ from atlas_risco.models import (
     ResolvedLocation,
     StructuralHazardHit,
 )
-from atlas_risco.snapshots import list_installed_uf_packs
+from atlas_risco.snapshots import download_national_core, list_installed_uf_packs
 
 
 class AtlasEngine:
@@ -69,6 +70,27 @@ class AtlasEngine:
         self._manifest_cache: dict[str, Any] | None = None
         self._schema_cache: dict[str, set[str]] = {}
         self._muni_search_cache: tuple[str, list[dict[str, Any]]] | None = None
+
+    def _ensure_base_data(self, *, offline: bool = False) -> None:
+        """Auto-bootstrap national-core.zip on first online query when installed from PyPI without data/."""
+        if self._muni_pq().exists():
+            return
+        if (
+            self._explicit_data_dir
+            or is_offline_mode(offline)
+            or os.environ.get("ATLAS_RISCO_NO_AUTO_BOOTSTRAP", "").strip() == "1"
+        ):
+            return
+        with self._init_lock:
+            if self._muni_pq().exists():
+                return
+            print(
+                f"[atlas-risco-br] Inicializando base nacional em {self.data_dir} (national-core.zip)...",
+                file=sys.stderr,
+            )
+            download_national_core(self.data_dir)
+            self._manifest_cache = None
+            self._muni_search_cache = None
 
     def _web_pack_dir(self, explicit: Path | None = None) -> Path | None:
         candidates: list[Path] = []
@@ -94,6 +116,9 @@ class AtlasEngine:
         raw_q = (query or "").strip()
         if not raw_q:
             return []
+
+        if not self._muni_pq().exists():
+            self._ensure_base_data(offline=is_offline_mode())
 
         muni_pq = self._muni_pq()
         if not muni_pq.exists():
@@ -450,7 +475,11 @@ class AtlasEngine:
         self,
         muni_query: int | str,
         uf: str | None = None,
+        *,
+        offline: bool = False,
     ) -> dict[str, Any]:
+        if not self._muni_pq().exists():
+            self._ensure_base_data(offline=offline)
         con = self._conn()
         muni_pq = self._muni_pq()
         if not muni_pq.exists():
@@ -507,7 +536,8 @@ class AtlasEngine:
         e_pop = int(row[8] or 0)
         e_dom = int(row[9] or 0)
         has_uf_pack = False
-        coverage_source = "pilot_pack" if is_pilot else "municipal_only"
+        has_pilot_pack = bool(is_pilot) and self._hazards_pq().exists()
+        coverage_source = "pilot_pack" if has_pilot_pack else "municipal_only"
 
         uf_dir = self._find_uf_dir(uf_val)
         if uf_dir is not None:
@@ -538,6 +568,7 @@ class AtlasEngine:
             "name_muni": str(row[1]),
             "uf": uf_val,
             "is_pilot": is_pilot,
+            "has_pilot_pack": has_pilot_pack,
             "has_uf_pack": has_uf_pack,
             "coverage_source": coverage_source,
             "has_sgb_mapping": has_sgb,
@@ -553,13 +584,20 @@ class AtlasEngine:
     @staticmethod
     def _coverage_caveat(muni: dict[str, Any], resolved: ResolvedLocation | None = None) -> str:
         parts: list[str] = []
-        if not muni["is_pilot"] and not muni.get("has_uf_pack"):
-            parts.append(
-                f"{muni['name_muni']}/{muni['uf']} não integra o pacote vetorial piloto v0.1 "
-                f"e ainda não possui pacote estadual {muni['uf']} instalado "
-                f"(instale com `risco dados baixar --uf {muni['uf']}`; cobertura piloto pré-carregada para Porto Alegre/RS, "
-                "Petrópolis/RJ, São Sebastião/SP, Recife/PE, Maceió/AL e Brumadinho/MG)."
-            )
+        has_pilot_pack = bool(muni.get("has_pilot_pack", muni["is_pilot"]))
+        if not has_pilot_pack and not muni.get("has_uf_pack"):
+            if muni["is_pilot"]:
+                parts.append(
+                    f"Base municipal carregada sem polígonos submunicipais locais para {muni['name_muni']}/{muni['uf']}. "
+                    f"Instale os setores de risco do estado com `risco dados baixar --uf {muni['uf']}`."
+                )
+            else:
+                parts.append(
+                    f"{muni['name_muni']}/{muni['uf']} não integra o pacote vetorial piloto v0.1 "
+                    f"e ainda não possui pacote estadual {muni['uf']} instalado "
+                    f"(instale com `risco dados baixar --uf {muni['uf']}`; cobertura piloto pré-carregada para Porto Alegre/RS, "
+                    "Petrópolis/RJ, São Sebastião/SP, Recife/PE, Maceió/AL e Brumadinho/MG)."
+                )
         if not muni["has_sgb_mapping"] and not muni["has_bater_mapping"]:
             parts.append(
                 "MUNICÍPIO SEM MAPEAMENTO DE SETORES R3/R4 (SGB) OU BATER NA BASE OFICIAL: "
@@ -596,6 +634,8 @@ class AtlasEngine:
         offline: bool = False,
         simulated_rain_24h_mm: float | None = None,
     ) -> CheckLocationRiskOutput:
+        off = is_offline_mode(offline)
+        self._ensure_base_data(offline=off)
         con = self._conn()
         if lat is not None and lon is not None:
             resolved = resolve_coordinates(con, self.data_dir, lat, lon)
@@ -606,7 +646,7 @@ class AtlasEngine:
         else:
             raise ValueError("Informe (lat, lon), cep ou address.")
 
-        muni = self._resolve_municipality_row(resolved.code_muni)
+        muni = self._resolve_municipality_row(resolved.code_muni, offline=off)
         caveat = self._coverage_caveat(muni, resolved)
 
         live_bundle: ActiveAlertsOutput | None = None
@@ -1202,11 +1242,12 @@ class AtlasEngine:
         offline: bool = False,
     ) -> ActiveAlertsOutput:
         off = is_offline_mode(offline)
+        self._ensure_base_data(offline=off)
         if muni_query is None:
             # Default to Petrópolis if omitted in quick inspection, or return pilot aggregate
             muni_query = 3303906
 
-        muni = self._resolve_municipality_row(muni_query, uf=uf)
+        muni = self._resolve_municipality_row(muni_query, uf=uf, offline=off)
         cm = muni["code_muni"]
 
         inmet_alerts, _, inmet_prov = get_inmet_alerts_for_municipality(

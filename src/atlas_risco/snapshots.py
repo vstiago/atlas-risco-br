@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import tempfile
 import zipfile
@@ -218,3 +219,96 @@ def download_uf_pack(
         return install_uf_zip(zip_dest, states_dir)
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def install_national_core_zip(zip_path: Path, data_dir: Path) -> dict[str, Any]:
+    """Extract, verify SHA-256 of extracted files against manifest.json, and install national-core.zip."""
+    if not zip_path.exists():
+        raise FileNotFoundError(f"Arquivo zip não encontrado: {zip_path}")
+
+    stage_dir = Path(tempfile.mkdtemp(prefix="atlas_risco_core_"))
+    try:
+        extracted_names: list[str] = []
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            for member in zf.infolist():
+                if member.is_dir():
+                    continue
+                target_name = Path(member.filename).name
+                if not target_name or ".." in Path(member.filename).parts:
+                    raise ValueError(f"Entrada zip insegura detectada: {member.filename}")
+                if not (target_name.endswith(".parquet") or target_name == "manifest.json"):
+                    continue
+                with zf.open(member, "r") as src, (stage_dir / target_name).open("wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                extracted_names.append(target_name)
+
+        for req_name in ("municipalities_br.parquet", "s2id_history_br.parquet"):
+            if not (stage_dir / req_name).is_file():
+                raise ValueError(f"Arquivo obrigatório '{req_name}' ausente em {zip_path}")
+
+        snapshot_tag = "unknown"
+        manifest_path = stage_dir / "manifest.json"
+        if manifest_path.is_file():
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            snapshot_tag = str(manifest.get("snapshot_tag") or "unknown")
+            files_meta: dict[str, dict[str, Any]] = manifest.get("files") or {}
+            for fname in extracted_names:
+                if fname == "manifest.json":
+                    continue
+                meta = files_meta.get(fname)
+                if not meta or not meta.get("sha256"):
+                    continue
+                fpath = stage_dir / fname
+                actual_sha = sha256_file(fpath)
+                expected_sha = str(meta["sha256"])
+                if actual_sha != expected_sha:
+                    raise ValueError(
+                        f"Falha na verificação SHA-256 para '{fname}' em {zip_path}: "
+                        f"esperado {expected_sha}, obtido {actual_sha}"
+                    )
+
+        data_dir.mkdir(parents=True, exist_ok=True)
+        for fname in sorted(set(extracted_names)):
+            src_fp = stage_dir / fname
+            dst_fp = data_dir / fname
+            tmp_dst = data_dir / f".{fname}.tmp.{os.getpid()}"
+            shutil.copy2(src_fp, tmp_dst)
+            os.replace(tmp_dst, dst_fp)
+
+        return {
+            "data_dir": str(data_dir),
+            "snapshot_tag": snapshot_tag,
+            "installed_files": sorted(set(extracted_names)),
+            "valid": True,
+        }
+    finally:
+        shutil.rmtree(stage_dir, ignore_errors=True)
+
+
+def download_national_core(
+    data_dir: Path,
+    *,
+    repo: str = DEFAULT_GITHUB_REPO,
+    tag: str = "latest",
+) -> dict[str, Any]:
+    """Download national-core.zip from GitHub Releases and verify SHA-256 checksums."""
+    release = _find_release(repo, tag)
+    asset_name = "national-core.zip"
+    asset_url = None
+    for asset in release.get("assets") or []:
+        if str(asset.get("name")) == asset_name:
+            asset_url = str(asset.get("browser_download_url"))
+            break
+    if not asset_url:
+        raise RuntimeError(
+            f"Asset '{asset_name}' não encontrado no release {release.get('tag_name')} de {repo}."
+        )
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="atlas_risco_core_dl_"))
+    try:
+        zip_dest = tmp_dir / asset_name
+        download_file(asset_url, zip_dest, timeout=180.0, retries=3, overwrite=True)
+        return install_national_core_zip(zip_dest, data_dir)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+

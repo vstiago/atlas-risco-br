@@ -164,25 +164,19 @@ def classify_hazard_category(
 
 def resolve_data_dir(explicit: str | Path | None = None) -> Path:
     """Locate compiled GeoParquet snapshot directory deterministically."""
-    candidates: list[Path] = []
     if explicit is not None:
-        candidates.append(Path(explicit))
+        return Path(explicit)
     env_dir = os.environ.get("ATLAS_RISCO_DATA_DIR")
     if env_dir:
-        candidates.append(Path(env_dir))
-    # Repo-local checkout path
+        return Path(env_dir)
+
     repo_pilot = Path(__file__).resolve().parents[2] / "data" / "pilot"
-    candidates.extend(
-        [
-            repo_pilot,
-            Path.cwd() / "data" / "pilot",
-            Path.home() / ".local" / "share" / "atlas-risco-br" / "pilot",
-        ]
-    )
-    for cand in candidates:
+    cwd_pilot = Path.cwd() / "data" / "pilot"
+    user_pilot = Path.home() / ".local" / "share" / "atlas-risco-br" / "pilot"
+    for cand in (repo_pilot, cwd_pilot, user_pilot):
         if (cand / "manifest.json").exists() or (cand / "municipalities_br.parquet").exists():
             return cand
-    return repo_pilot
+    return user_pilot
 
 
 def resolve_states_dir(explicit_states_dir: str | Path | None = None) -> Path:

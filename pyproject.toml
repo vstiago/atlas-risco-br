@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "atlas-risco-br"
-version = "0.2.0"
+version = "0.2.1"
 description = "Open-source, local-first Brazilian Climate & Disaster Risk Engine (GeoParquet 1.1 / DuckDB + Python SDK + CLI + MCP v2 + Live Rain Map)"
 readme = "README.md"
 license = "MIT"
@@ -40,6 +40,13 @@ dependencies = [
   "click>=8.1.0",
 ]
 
+[project.urls]
+Homepage = "https://vstiago.github.io/atlas-risco-br/"
+Repository = "https://github.com/vstiago/atlas-risco-br"
+Documentation = "https://github.com/vstiago/atlas-risco-br#readme"
+Issues = "https://github.com/vstiago/atlas-risco-br/issues"
+Changelog = "https://github.com/vstiago/atlas-risco-br/releases"
+
 [project.optional-dependencies]
 geocode = [
   "geocodebr>=0.2.0",
@@ -60,13 +67,18 @@ dev = [
 [project.scripts]
 risco = "atlas_risco.cli:main"
 atlas-risco-mcp = "atlas_risco.mcp_server:main"
+atlas-risco-br = "atlas_risco.mcp_server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/atlas_risco"]
 
-[tool.hatch.build.targets.wheel.force-include]
-"src/atlas_risco/certs" = "atlas_risco/certs"
-"src/atlas_risco/web/static" = "atlas_risco/web/static"
+[tool.hatch.build.targets.sdist]
+only-include = [
+  "src/atlas_risco",
+  "README.md",
+  "LICENSE",
+  "pyproject.toml",
+]
 
 [tool.ruff]
 target-version = "py312"
