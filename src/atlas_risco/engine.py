@@ -1367,7 +1367,7 @@ class AtlasEngine:
             "has_pmtiles": has_pmtiles,
             "pmtiles_url": pmtiles_url,
             "has_duckdb_wasm": has_duckdb_wasm,
-            "has_live_national": has_live_national,
+            "has_live_national": True if not static_export else has_live_national,
             "cities": profiles,
         }
 

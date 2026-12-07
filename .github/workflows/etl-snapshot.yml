@@ -112,8 +112,58 @@ jobs:
           path: dist/uf-${{ matrix.uf }}.zip
           retention-days: 14
 
-  publish-release:
+  build-web-pack:
     needs: [prepare-matrix, build-uf-pack, build-national-core]
+    if: always() && (github.event_name == 'schedule' || (github.event.inputs.ufs || 'ALL') == 'ALL')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.prepare-matrix.outputs.snapshot_tag }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install tippecanoe and ETL dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tippecanoe
+          uv sync --extra etl
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: uf-pack-*
+          merge-multiple: true
+          path: downloaded_zips
+      - name: Unpack national core + 27 UF packs & compile PMTiles + Wasm pack
+        run: |
+          mkdir -p national_data states_installed dist web_national_build existing_zips
+          if gh release view "$TAG" -R "$GH_REPO" >/dev/null 2>&1; then
+            gh release download "$TAG" -R "$GH_REPO" --pattern '*.zip' --dir existing_zips || true
+            cp -n existing_zips/*.zip downloaded_zips/ || true
+          fi
+          if [ -f downloaded_zips/national-core.zip ]; then
+            unzip -o downloaded_zips/national-core.zip -d national_data
+          fi
+          for z in downloaded_zips/uf-*.zip; do
+            [ -f "$z" ] || continue
+            uf=$(basename "$z" .zip | sed 's/^uf-//')
+            mkdir -p "states_installed/$uf"
+            unzip -o "$z" -d "states_installed/$uf"
+          done
+          ATLAS_RISCO_DATA_DIR=national_data ATLAS_RISCO_STATES_DIR=states_installed \
+            uv run risco dados compilar-web-nacional \
+            --out-dir web_national_build \
+            --package-zip dist/web-pmtiles-wasm-pack.zip \
+            --snapshot-tag "$TAG"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: uf-pack-WEB-NATIONAL
+          path: dist/web-pmtiles-wasm-pack.zip
+          retention-days: 14
+
+  publish-release:
+    needs: [prepare-matrix, build-uf-pack, build-national-core, build-web-pack]
     if: always() && (github.event_name == 'schedule' || github.event.inputs.publish_release == 'true')
     runs-on: ubuntu-latest
     env:

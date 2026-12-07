@@ -68,10 +68,18 @@ def export_static_site(
                 copied_pack_files.append(fn)
 
     codes = list(city_codes) if city_codes else list(PILOT_MUNICIPALITIES.keys())
+    from atlas_risco.live.national_snapshot import build_national_live_snapshot
+
+    national_live = build_national_live_snapshot(offline=not refresh_live)
+    (data_out / "live_national.json").write_text(
+        json.dumps(national_live, ensure_ascii=False), encoding="utf-8"
+    )
+
     bootstrap = engine.get_web_bootstrap(
         city_codes=codes,
         web_pack_dir=resolved_pack,
         static_export=True,
+        has_live_national=True,
     )
     (data_out / "bootstrap.json").write_text(
         json.dumps(bootstrap, ensure_ascii=False), encoding="utf-8"
@@ -95,5 +103,6 @@ def export_static_site(
         "cities_exported": exported_cities,
         "web_pack_dir": str(resolved_pack) if resolved_pack is not None else None,
         "copied_pack_files": copied_pack_files,
+        "live_national_summary": national_live.get("summary"),
         "snapshot_tag": engine.snapshot_tag,
     }

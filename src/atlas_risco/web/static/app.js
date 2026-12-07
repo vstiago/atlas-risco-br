@@ -677,6 +677,48 @@ function selectBrazilOverview() {
   renderInspector();
 }
 
+function synthesizeCityLiveFromNational(codeMuni) {
+  const nl = state.nationalLive;
+  if (!nl) return null;
+  const key = String(codeMuni);
+  const cemAlerts = nl.cemaden_alerts_by_muni?.[key] || [];
+  const inmetIds = nl.inmet_alert_ids_by_muni?.[key] || [];
+  const inmetAlerts = inmetIds
+    .map((aid) => nl.inmet_alerts_by_id?.[aid])
+    .filter(Boolean);
+  const activeAlerts = [...cemAlerts, ...inmetAlerts];
+  const muniRain = nl.muni_rain_max_24h?.[key] || null;
+  const max24 = muniRain?.max_24h_mm ?? null;
+  const muniGauges = (nl.gauges_geojson?.features || []).filter(
+    (f) => String(f.properties?.codibge) === key
+  );
+  const inmetIdSet = new Set(inmetIds);
+  const muniInmetPolys = (nl.inmet_geojson?.features || []).filter((f) =>
+    inmetIdSet.has(f.properties?.alert_id)
+  );
+  return {
+    alerts: {
+      code_muni: Number(codeMuni),
+      offline_mode: Boolean(nl.offline_mode),
+      rain_conditions: {
+        cemaden_max_24h_mm: max24,
+        cemaden_station_count: muniRain?.station_count ?? 0,
+        cemaden_updated_utc: nl.cemaden_updated_utc ?? null,
+        cemaden_is_stale: Boolean(nl.cemaden_is_stale),
+        open_meteo_past_72h_mm: null,
+        open_meteo_next_24h_mm: null,
+        effective_24h_mm: max24 ?? 0,
+        effective_72h_mm: 0,
+        effective_3h_mm: 0,
+      },
+      active_alerts: activeAlerts,
+      inpe_fire_hotspots_24h: 0,
+    },
+    gauges_geojson: { type: "FeatureCollection", features: muniGauges },
+    inmet_geojson: { type: "FeatureCollection", features: muniInmetPolys },
+  };
+}
+
 const STATIC_PILOT_CODES = new Set([3303906, 4314902, 3550704, 2611606, 2704302, 3109006]);
 
 async function selectCity(codeMuni) {
@@ -713,10 +755,12 @@ async function selectCity(codeMuni) {
         }
         throw err;
       });
-  const livePromise = fetchModeJson(
-    `/api/live/${targetMuni}`,
-    `./data/live_${targetMuni}.json`
-  ).catch(() => null);
+  const livePromise =
+    state.isStaticMode && !STATIC_PILOT_CODES.has(targetMuni)
+      ? Promise.resolve(synthesizeCityLiveFromNational(targetMuni))
+      : fetchModeJson(`/api/live/${targetMuni}`, `./data/live_${targetMuni}.json`).catch(() =>
+          synthesizeCityLiveFromNational(targetMuni)
+        );
 
   let cityBundle;
   try {
@@ -756,7 +800,7 @@ async function selectCity(codeMuni) {
   }
   renderInspector();
 
-  const liveBundle = await livePromise;
+  const liveBundle = (await livePromise) || synthesizeCityLiveFromNational(targetMuni);
   if (reqId !== state.selectReqId || !liveBundle) return;
   state.liveBundle = liveBundle;
   if (state.mapReady && state.map) {
@@ -1299,6 +1343,30 @@ function initMap() {
   state.map = map;
 }
 
+async function loadNationalLive() {
+  if (state.bootstrap?.has_live_national === false) return;
+  try {
+    const nl = await fetchModeJson("/api/live-national", "./data/live_national.json");
+    state.nationalLive = nl;
+    if (state.isNationalView) {
+      if (state.mapReady) updateMapSources();
+      renderInspector();
+    } else if (state.cityBundle && !state.liveBundle && state.currentCodeMuni) {
+      const syn = synthesizeCityLiveFromNational(state.currentCodeMuni);
+      if (syn) {
+        state.liveBundle = syn;
+        if (state.mapReady) {
+          updateMapSources();
+          syncLayerVisibility();
+        }
+        renderInspector();
+      }
+    }
+  } catch (_) {
+    // Optional national live overlay
+  }
+}
+
 async function bootstrap() {
   state.bootstrap = await detectBootstrap();
   const modeParts = [
@@ -1315,6 +1383,7 @@ async function bootstrap() {
 
   initMap();
   setupAutocomplete();
+  loadNationalLive();
 
   document.getElementById("search-form").addEventListener("submit", handleSearchSubmit);
 

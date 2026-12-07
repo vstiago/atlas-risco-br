@@ -133,6 +133,15 @@ def create_app(engine: AtlasEngine) -> Starlette:
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=500)
 
+    def api_live_national(request: Request) -> JSONResponse:
+        from atlas_risco.live.national_snapshot import build_national_live_snapshot
+
+        offline = is_offline_mode(request.query_params.get("offline") == "1")
+        try:
+            return JSONResponse(build_national_live_snapshot(offline=offline))
+        except Exception as exc:
+            return JSONResponse({"error": str(exc)}, status_code=500)
+
     def api_check(request: Request) -> JSONResponse:
         qp = request.query_params
         lat = float(qp["lat"]) if qp.get("lat") else None
@@ -181,6 +190,7 @@ def create_app(engine: AtlasEngine) -> Starlette:
         Route("/api/municipalities", api_municipalities),
         Route("/api/city/{code_muni:int}", api_city),
         Route("/api/live/{code_muni:int}", api_live),
+        Route("/api/live-national", api_live_national),
         Route("/api/check", api_check),
         Route("/api/pmtiles", api_pmtiles, methods=["GET", "HEAD"]),
         Route("/data/{filename:path}", api_data_file, methods=["GET", "HEAD"]),

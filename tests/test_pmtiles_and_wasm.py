@@ -530,3 +530,118 @@ def test_duckdb_wasm_scalar_sql_contract_and_js_export(
     assert "/static/duckdb_client.js" not in index_html
 
 
+def test_national_live_snapshot_api_and_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from starlette.testclient import TestClient
+
+    from atlas_risco.engine import AtlasEngine
+    from atlas_risco.etl.build_pmtiles import build_national_web_pack
+    from atlas_risco.live.cache import write_cached_json
+    from atlas_risco.live.national_snapshot import build_national_live_snapshot
+    from atlas_risco.web.exporter import export_static_site
+    from atlas_risco.web.server import create_app
+
+    _install_tippecanoe_fallback_if_missing(monkeypatch)
+    cache_dir = tmp_path / "live_cache"
+    monkeypatch.setenv("ATLAS_RISCO_CACHE_DIR", str(cache_dir))
+
+    write_cached_json(
+        "cemaden_wsalertas2",
+        {
+            "atualizado": "2026-12-07 08:00:00",
+            "alertas": [
+                {
+                    "status": 1,
+                    "codibge": 4202404,
+                    "cod_alerta": "BLU01",
+                    "evento": "Risco Hidrológico",
+                    "nivel": "Alto",
+                    "municipio": "Blumenau",
+                    "uf": "SC",
+                    "datahoracriacao": "2026-12-07 07:45:00",
+                }
+            ],
+        },
+    )
+    write_cached_json(
+        "cemaden_pluvio_311_24",
+        {
+            "atualizado": "2026-12-07 08:00:00",
+            "estacao": [
+                {
+                    "idestacao": 101,
+                    "codestacao": "420240401A",
+                    "codibge": 4202404,
+                    "nomeestacao": "Garcia",
+                    "latitude": -26.92,
+                    "longitude": -49.06,
+                    "acumulado": 54.2,
+                    "status": "Ativo",
+                },
+                {
+                    "idestacao": 102,
+                    "codestacao": "330390601A",
+                    "codibge": 3303906,
+                    "nomeestacao": "Quitandinha",
+                    "latitude": -22.51,
+                    "longitude": -43.18,
+                    "acumulado": 31.0,
+                    "status": "Ativo",
+                },
+            ],
+        },
+    )
+    write_cached_json(
+        "inmet_avisos_ativos",
+        {
+            "hoje": [
+                {
+                    "codigo": "AV99",
+                    "descricao": "Chuvas Intensas",
+                    "severidade": "Perigo",
+                    "geocodes": "4202404,3303906",
+                    "inicio": "2026-12-07T06:00:00Z",
+                    "fim": "2026-12-07T23:59:00Z",
+                    "poligono": json.dumps(
+                        {
+                            "type": "Polygon",
+                            "coordinates": [[[-49.2, -27.1], [-48.9, -27.1], [-48.9, -26.8], [-49.2, -26.8], [-49.2, -27.1]]],
+                        }
+                    ),
+                }
+            ],
+            "futuro": [],
+        },
+    )
+
+    snap = build_national_live_snapshot(offline=True)
+    assert snap["summary"]["active_cemaden_alerts_count"] == 1
+    assert snap["summary"]["active_inmet_alerts_count"] == 1
+    assert snap["summary"]["reporting_gauges_count"] == 2
+    assert snap["summary"]["gauges_over_30mm_count"] == 2
+    assert snap["summary"]["gauges_over_50mm_count"] == 1
+    assert snap["summary"]["municipalities_with_alerts_count"] == 2
+    assert snap["muni_rain_max_24h"]["4202404"]["max_24h_mm"] == pytest.approx(54.2)
+    assert len(snap["inmet_geojson"]["features"]) == 1
+
+    data_dir, states_dir = _create_wbs10_workspace(tmp_path)
+    web_pack = tmp_path / "web_national"
+    build_national_web_pack(data_dir, states_dir, web_pack, max_zoom=12)
+    monkeypatch.setenv("ATLAS_RISCO_WEB_PACK_DIR", str(web_pack))
+    engine = AtlasEngine(data_dir=data_dir, states_dir=states_dir)
+
+    client = TestClient(create_app(engine))
+    r_nl = client.get("/api/live-national", params={"offline": "1"})
+    assert r_nl.status_code == 200
+    assert r_nl.json()["summary"]["reporting_gauges_count"] == 2
+
+    site_out = tmp_path / "site_live_nat"
+    exp = export_static_site(engine, out_dir=site_out, refresh_live=False, web_pack_dir=web_pack)
+    assert exp["live_national_summary"]["active_cemaden_alerts_count"] == 1
+    assert (site_out / "data" / "live_national.json").is_file()
+    boot = json.loads((site_out / "data" / "bootstrap.json").read_text(encoding="utf-8"))
+    assert boot["has_live_national"] is True
+
+
+

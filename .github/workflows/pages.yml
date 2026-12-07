@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "*/30 * * * *" # Refresh static live rain & alert snapshot every 30 min
+    - cron: "*/15 * * * *" # Refresh static live rain & alert snapshot every 15 min
   workflow_dispatch:
 
 permissions:
@@ -28,8 +28,27 @@ jobs:
         run: uv sync
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v6
+      - name: Pull nationwide PMTiles + DuckDB-Wasm pack from latest data release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p data/web_national release_web
+          TAG=$(gh release list -R "${{ github.repository }}" --limit 20 --json tagName,isDraft --jq '[.[] | select(.isDraft == false and (.tagName | startswith("data-v")))][0].tagName // ""')
+          if [ -n "$TAG" ]; then
+            echo "Latest data release: $TAG"
+            gh release download "$TAG" -R "${{ github.repository }}" --pattern 'web-pmtiles-wasm-pack.zip' -D release_web || true
+            if [ -f release_web/web-pmtiles-wasm-pack.zip ]; then
+              unzip -o release_web/web-pmtiles-wasm-pack.zip -d data/web_national
+              ls -lh data/web_national
+            fi
+          fi
       - name: Export static MapLibre web bundle with live rain/alerts
-        run: uv run risco export-web --out-dir site --refresh-live
+        run: |
+          if [ -f data/web_national/atlas_risco_br.pmtiles ]; then
+            uv run risco export-web --out-dir site --web-pack-dir data/web_national --refresh-live
+          else
+            uv run risco export-web --out-dir site --refresh-live
+          fi
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
