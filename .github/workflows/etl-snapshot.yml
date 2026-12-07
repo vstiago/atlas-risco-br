@@ -2,7 +2,7 @@ name: Nationwide 27-UF GeoParquet Snapshot & Pilot ETL
 
 on:
   schedule:
-    - cron: "17 4 * * 1" # Weekly Mondays 04:17 UTC
+    - cron: "17 4 1 * *" # Monthly on the 1st at 04:17 UTC (manual workflow_dispatch anytime)
   workflow_dispatch:
     inputs:
       ufs:

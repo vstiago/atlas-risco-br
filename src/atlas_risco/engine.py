@@ -1354,6 +1354,13 @@ class AtlasEngine:
                 self._conn().execute(f"SELECT COUNT(*) FROM read_parquet('{muni_pq}')").fetchone()[0]
             )
         installed_ufs = list_installed_uf_packs(self._state_roots())
+        uf_count = len(installed_ufs)
+        if pack_dir is not None and (pack_dir / "web_manifest.json").is_file():
+            try:
+                wman = json.loads((pack_dir / "web_manifest.json").read_text(encoding="utf-8"))
+                uf_count = max(uf_count, int(wman.get("installed_uf_count") or 0))
+            except Exception:
+                pass
         pmtiles_url = (
             "./data/atlas_risco_br.pmtiles"
             if (static_export and has_pmtiles)
@@ -1362,7 +1369,7 @@ class AtlasEngine:
         return {
             "snapshot_tag": self.snapshot_tag,
             "built_at_utc": self._manifest().get("built_at_utc"),
-            "installed_uf_count": len(installed_ufs),
+            "installed_uf_count": uf_count,
             "total_municipalities": total_munis,
             "has_pmtiles": has_pmtiles,
             "pmtiles_url": pmtiles_url,
