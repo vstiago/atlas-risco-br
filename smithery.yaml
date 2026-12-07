@@ -1,0 +1,21 @@
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      offline:
+        type: boolean
+        default: false
+        description: Force strict offline mode with zero outbound network requests (ATLAS_RISCO_OFFLINE=1).
+      statesDir:
+        type: string
+        description: Optional local directory path containing per-state (UF) GeoParquet packs.
+  commandFunction: |-
+    (config) => ({
+      command: 'uvx',
+      args: ['atlas-risco-br'],
+      env: {
+        ...(config.offline ? { ATLAS_RISCO_OFFLINE: '1' } : {}),
+        ...(config.statesDir ? { ATLAS_RISCO_STATES_DIR: config.statesDir } : {})
+      }
+    })

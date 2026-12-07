@@ -1,0 +1,42 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.vstiago/atlas-risco-br",
+  "title": "Atlas Risco BR",
+  "description": "Brazilian climate & disaster risk MCP server (offline GeoParquet/DuckDB + live CEMADEN/INMET)",
+  "websiteUrl": "https://vstiago.github.io/atlas-risco-br/",
+  "repository": {
+    "url": "https://github.com/vstiago/atlas-risco-br",
+    "source": "github",
+    "id": "1485849393"
+  },
+  "version": "0.2.1",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "atlas-risco-br",
+      "version": "0.2.1",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "ATLAS_RISCO_OFFLINE",
+          "description": "Set to 1 to force strict offline mode with zero outbound network requests.",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": false,
+          "default": "0"
+        },
+        {
+          "name": "ATLAS_RISCO_STATES_DIR",
+          "description": "Optional directory path for downloaded per-state (UF) GeoParquet packs.",
+          "format": "filepath",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

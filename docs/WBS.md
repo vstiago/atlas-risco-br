@@ -183,3 +183,17 @@ flowchart TD
   - `[x]` **11.3 Schema, CLI & Map Panel Exposure**
     - `[x]` `11.3.1` Extend `MunicipalityRiskProfile` (`climate_projections`, `dou_recognitions_current_year`), `DisasterHistoryItem` (`record_source`, `portaria_dou`, `dou_url`), CLI `municipio`/`historico`, and web inspector drawer cards (`#climate-projections-card` & DOU Portaria badges).
 
+---
+
+## Release 2.1: `v0.2.1` — PyPI Package, MCP Registry Distribution & CI Cost Optimization
+
+- `[x]` **12.0 PyPI Packaging, MCP Directories & GitHub Schedule Optimization**
+  - `[x]` **12.1 Schedule Tuning & Static 27-UF Badge Fix**
+    - `[x]` `12.1.1` Reduce `.github/workflows/pages.yml` cron from 15 minutes to 3 hours (`0 */3 * * *`) and `.github/workflows/etl-snapshot.yml` from weekly to monthly (`17 4 1 * *`).
+    - `[x]` `12.1.2` Read `installed_uf_count` from `web_manifest.json` in `AtlasEngine.get_web_bootstrap()` so GitHub Pages reports `PMTiles (27 UFs)`.
+  - `[x]` **12.2 Zero-Bloat PyPI Wheel (`v0.2.1`) & First-Run `national-core.zip` Auto-Bootstrap**
+    - `[x]` `12.2.1` Default `resolve_data_dir()` to `~/.local/share/atlas-risco-br/pilot` outside git checkouts, add `install_national_core_zip()` / `download_national_core()` in `snapshots.py`, and wire `_ensure_base_data()` with strict stderr-only logging and offline guards.
+    - `[x]` `12.2.2` Configure minimal `sdist` (`~114 KB`) and wheel (`~131 KB`), add `atlas-risco-br` MCP `uvx` script alias, and extend `risco dados baixar --nacional --todas-ufs`.
+  - `[x]` **12.3 MCP Registry & Automated OIDC Publishing**
+    - `[x]` `12.3.1` Add validated Official MCP Registry `server.json` (`2025-12-11` schema), `glama.json`, `smithery.yaml`, non-root `Dockerfile`, `<!-- mcp-name: io.github.vstiago/atlas-risco-br -->` README marker, `docs/PUBLISHING.md`, and `.github/workflows/publish-release.yml` (PyPI + MCP Registry OIDC).
+

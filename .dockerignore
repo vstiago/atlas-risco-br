@@ -1,0 +1,11 @@
+.git
+.venv
+dist
+site
+data/web_national
+*.pmtiles
+raw_cache
+.pytest_cache
+.ruff_cache
+__pycache__
+*.py[cod]
