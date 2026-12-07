@@ -437,3 +437,96 @@ def test_pmtiles_range_cors_and_municipality_search_and_export(
     assert static_boot["has_duckdb_wasm"] is True
     assert "pmtiles@" in (site_out / "index.html").read_text(encoding="utf-8")
 
+
+def test_duckdb_wasm_scalar_sql_contract_and_js_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from atlas_risco.engine import AtlasEngine
+    from atlas_risco.etl.build_pmtiles import build_national_web_pack
+    from atlas_risco.web.exporter import export_static_site
+
+    _install_tippecanoe_fallback_if_missing(monkeypatch)
+    data_dir, states_dir = _create_wbs10_workspace(tmp_path)
+    web_pack = tmp_path / "web_national"
+    build_national_web_pack(data_dir, states_dir, web_pack, max_zoom=12)
+
+    # Fresh pure-scalar DuckDB connection WITHOUT `LOAD spatial;` (mirrors @duckdb/duckdb-wasm)
+    con = duckdb.connect(":memory:")
+    hits = con.execute(
+        f"""
+        SELECT code_muni, name_muni, uf, has_uf_pack
+        FROM read_parquet('{web_pack / "muni_index_br.parquet"}')
+        WHERE name_norm LIKE '%BLUMENAU%'
+        ORDER BY has_uf_pack DESC, censo_2022_population DESC
+        LIMIT 12
+        """
+    ).fetchall()
+    assert hits == [(4202404, "Blumenau", "SC", True)]
+
+    m_row = con.execute(
+        f"""
+        SELECT code_muni, censo_2022_population, est_pop_high_risk,
+               hazard_polygon_count, adapta_flood_2050_pess, dou_recognitions_current_year
+        FROM read_parquet('{web_pack / "muni_index_br.parquet"}')
+        WHERE code_muni = 4202404
+        """
+    ).fetchone()
+    assert m_row == (4202404, 361261, 48200, 1, pytest.approx(0.93), 0)
+
+    cep_row = con.execute(
+        f"""
+        SELECT cep, code_muni, lon, lat, spread_radius_m, is_general_cep
+        FROM read_parquet('{web_pack / "cep_centroids_br.parquet"}')
+        WHERE cep = '89010000' LIMIT 1
+        """
+    ).fetchone()
+    assert cep_row == ("89010000", 4202404, pytest.approx(-49.066), pytest.approx(-26.919), 100.0, False)
+
+    fac_rows = con.execute(
+        f"""
+        SELECT facility_id, facility_type, hazard_categories_csv, in_high_risk_polygon
+        FROM read_parquet('{web_pack / "facilities_exposed_br.parquet"}')
+        WHERE code_muni = 4202404
+        """
+    ).fetchall()
+    assert fac_rows == [("INEP_42", "school", "flood", True)]
+
+    dam_rows = con.execute(
+        f"""
+        SELECT dam_id, name, has_public_breach_polygon, lon, lat
+        FROM read_parquet('{web_pack / "dams_br.parquet"}')
+        WHERE code_muni = 4202404
+        """
+    ).fetchall()
+    assert len(dam_rows) == 1 and dam_rows[0][0] == "SNISB_42"
+
+    haz_rows = con.execute(
+        f"""
+        SELECT polygon_id, risk_tier, geom_json
+        FROM read_parquet('{web_pack / "hazards_mapped_br.parquet"}')
+        WHERE xmin <= -49.066 AND xmax >= -49.066 AND ymin <= -26.919 AND ymax >= -26.919
+        """
+    ).fetchall()
+    assert len(haz_rows) == 1
+    assert haz_rows[0][0] == "SC_BLU_R4_01"
+    assert json.loads(haz_rows[0][2])["type"] == "Polygon"
+
+    s2id_rows = con.execute(
+        f"""
+        SELECT protocol_s2id, record_source, portaria_dou, dou_url
+        FROM read_parquet('{web_pack / "s2id_history_br.parquet"}')
+        WHERE code_muni = 3303906
+        """
+    ).fetchall()
+    assert s2id_rows[0][1] == "DOU_PORTARIA_MIDR"
+    assert s2id_rows[0][2] == "Portaria nº 890/2026"
+
+    engine = AtlasEngine(data_dir=data_dir, states_dir=states_dir)
+    site_out = tmp_path / "site_wasm"
+    export_static_site(engine, out_dir=site_out, refresh_live=False, web_pack_dir=web_pack)
+    assert (site_out / "duckdb_client.js").is_file()
+    index_html = (site_out / "index.html").read_text(encoding="utf-8")
+    assert "./duckdb_client.js" in index_html
+    assert "/static/duckdb_client.js" not in index_html
+
+

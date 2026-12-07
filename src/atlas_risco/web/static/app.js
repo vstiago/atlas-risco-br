@@ -136,6 +136,9 @@ function pointInFeature(lon, lat, geom) {
   return false;
 }
 
+window.classifyDynamicState = classifyDynamicState;
+window.pointInFeature = pointInFeature;
+
 function enrichHazardGeoJSON(rawFc) {
   const feats = (rawFc?.features || []).map((f) => {
     const props = { ...f.properties };
@@ -674,6 +677,8 @@ function selectBrazilOverview() {
   renderInspector();
 }
 
+const STATIC_PILOT_CODES = new Set([3303906, 4314902, 3550704, 2611606, 2704302, 3109006]);
+
 async function selectCity(codeMuni) {
   const targetMuni = Number(codeMuni);
   const reqId = ++state.selectReqId;
@@ -687,10 +692,27 @@ async function selectCity(codeMuni) {
   }
   renderCitySwitcher();
 
-  const cityPromise = fetchModeJson(
-    `/api/city/${targetMuni}`,
-    `./data/city_${targetMuni}.json`
-  );
+  const useWasmDirect =
+    state.isStaticMode &&
+    !STATIC_PILOT_CODES.has(targetMuni) &&
+    state.bootstrap?.has_duckdb_wasm &&
+    window.AtlasDuckDB?.getCityBundle;
+
+  if (useWasmDirect) {
+    const el = document.getElementById("inspector-content");
+    if (el) {
+      el.innerHTML = `<section class="panel-section"><p class="muted">Consultando município ${targetMuni} via DuckDB-Wasm (HTTP Range Zero-PII)...</p></section>`;
+    }
+  }
+
+  const cityPromise = useWasmDirect
+    ? window.AtlasDuckDB.getCityBundle(targetMuni)
+    : fetchModeJson(`/api/city/${targetMuni}`, `./data/city_${targetMuni}.json`).catch(async (err) => {
+        if (state.isStaticMode && state.bootstrap?.has_duckdb_wasm && window.AtlasDuckDB?.getCityBundle) {
+          return await window.AtlasDuckDB.getCityBundle(targetMuni);
+        }
+        throw err;
+      });
   const livePromise = fetchModeJson(
     `/api/live/${targetMuni}`,
     `./data/live_${targetMuni}.json`
@@ -713,6 +735,15 @@ async function selectCity(codeMuni) {
   state.liveBundle = null;
 
   const prof = cityBundle.profile;
+  if (!state.bootstrap.cities.some((c) => Number(c.code_muni) === Number(prof.code_muni))) {
+    state.bootstrap.cities.push({
+      code_muni: prof.code_muni,
+      name_muni: prof.name_muni,
+      uf: prof.uf,
+    });
+    renderCitySwitcher();
+  }
+
   if (state.mapReady && state.map) {
     state.map.stop();
     state.map.jumpTo({
@@ -848,6 +879,33 @@ async function handleQueryPoint(lon, lat, cepStr = null) {
     return;
   }
 
+  if (state.bootstrap?.has_duckdb_wasm && window.AtlasDuckDB?.inspectPoint) {
+    try {
+      const report = await window.AtlasDuckDB.inspectPoint(
+        lon,
+        lat,
+        null,
+        state.liveBundle,
+        state.simRainMm
+      );
+      const rm = report.resolved_location?.code_muni;
+      if (rm && Number(rm) !== Number(state.currentCodeMuni)) {
+        await selectCity(rm);
+      }
+      if (state.searchMarker) state.searchMarker.remove();
+      state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" })
+        .setLngLat([lon, lat])
+        .addTo(state.map);
+      state.selectedPointReport = report;
+      state.map.flyTo({ center: [lon, lat], zoom: Math.max(state.map.getZoom(), 14.2) });
+      renderInspector();
+      return;
+    } catch (_) {
+      // Fallback to in-memory polygon check below
+    }
+  }
+
+  if (!state.cityBundle) return;
   if (state.searchMarker) state.searchMarker.remove();
   state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" }).setLngLat([lon, lat]).addTo(state.map);
   state.selectedPointReport = inspectPointStatic(lon, lat);
@@ -873,7 +931,6 @@ async function handleSearchSubmit(ev) {
       await handleQueryPoint(0, 0, cepDigits);
       return;
     }
-    // Static mode: search across loaded city's cep_index
     const entry = state.cityBundle?.cep_index?.[cepDigits];
     if (entry) {
       const [lon, lat, _spr, isGeneral] = entry;
@@ -886,6 +943,37 @@ async function handleSearchSubmit(ev) {
       renderInspector();
       return;
     }
+    if (state.bootstrap?.has_duckdb_wasm && window.AtlasDuckDB?.resolveCep) {
+      try {
+        const hit = await window.AtlasDuckDB.resolveCep(cepDigits);
+        if (hit) {
+          if (Number(hit.code_muni) !== Number(state.currentCodeMuni)) {
+            await selectCity(hit.code_muni);
+          }
+          const report = await window.AtlasDuckDB.inspectPoint(
+            hit.lon,
+            hit.lat,
+            { isGeneral: Boolean(hit.is_general_cep), spreadRadiusM: hit.spread_radius_m },
+            state.liveBundle,
+            state.simRainMm
+          );
+          if (state.searchMarker) state.searchMarker.remove();
+          state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" })
+            .setLngLat([hit.lon, hit.lat])
+            .addTo(state.map);
+          state.selectedPointReport = report;
+          state.map.flyTo({ center: [hit.lon, hit.lat], zoom: 14.5 });
+          renderInspector();
+          return;
+        }
+      } catch (_) {
+        // Show message below
+      }
+    }
+    showInspectorMessage(
+      `CEP ${cepDigits} não encontrado na base CNEFE 2022. Informe outro CEP de 8 dígitos ou coordenadas <code>lat, lon</code>.`
+    );
+    return;
   }
 
   const hits = await fetchMunicipalities(q);
@@ -1219,6 +1307,9 @@ async function bootstrap() {
   ];
   if (state.bootstrap.has_pmtiles) {
     modeParts.push(`PMTiles (${state.bootstrap.installed_uf_count ?? 0} UFs)`);
+  }
+  if (state.isStaticMode && state.bootstrap.has_duckdb_wasm) {
+    modeParts.push("DuckDB-Wasm");
   }
   document.getElementById("snapshot-label").textContent = modeParts.join(" · ");
 
