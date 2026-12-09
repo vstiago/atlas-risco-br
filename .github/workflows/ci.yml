@@ -9,7 +9,7 @@ jobs:
   lint-and-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
@@ -17,6 +17,8 @@ jobs:
         run: uv sync --extra dev --extra etl
       - name: Lint with ruff
         run: uv run ruff check src tests
+      - name: Typecheck with mypy
+        run: uv run mypy src tests
       - name: Run offline unit & integration suite
         env:
           ATLAS_RISCO_OFFLINE: "1"

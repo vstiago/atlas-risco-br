@@ -141,6 +141,22 @@ def test_pypi_and_mcp_registry_manifests_aligned() -> None:
     assert "vstiago" in glama["maintainers"]
     assert (root / "smithery.yaml").read_text(encoding="utf-8").strip()
     assert (root / "Dockerfile").read_text(encoding="utf-8").strip()
-    assert (root / ".github" / "workflows" / "publish-release.yml").read_text(
-        encoding="utf-8"
-    ).strip()
+
+    release_wf = (root / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert "mypy" in release_wf
+    assert "pypa/gh-action-pypi-publish" in release_wf
+    assert "mcp-publisher login github-oidc" in release_wf
+    assert "mcp-publisher publish" in release_wf
+    assert not (root / ".github" / "workflows" / "publish-release.yml").exists()
+
+    for expected in (
+        "Claude Desktop",
+        "Cursor",
+        "Claude Code",
+        "VS Code",
+        "Ecossistema Aberto BR",
+        "vstiago/direitos-br",
+        "vstiago/atlas-risco-br",
+        "vstiago/mei-br",
+    ):
+        assert expected in readme, f"Missing '{expected}' in README.md"

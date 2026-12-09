@@ -195,5 +195,5 @@ flowchart TD
     - `[x]` `12.2.1` Default `resolve_data_dir()` to `~/.local/share/atlas-risco-br/pilot` outside git checkouts, add `install_national_core_zip()` / `download_national_core()` in `snapshots.py`, and wire `_ensure_base_data()` with strict stderr-only logging and offline guards.
     - `[x]` `12.2.2` Configure minimal `sdist` (`~114 KB`) and wheel (`~131 KB`), add `atlas-risco-br` MCP `uvx` script alias, and extend `risco dados baixar --nacional --todas-ufs`.
   - `[x]` **12.3 MCP Registry & Automated OIDC Publishing**
-    - `[x]` `12.3.1` Add validated Official MCP Registry `server.json` (`2025-12-11` schema), `glama.json`, `smithery.yaml`, non-root `Dockerfile`, `<!-- mcp-name: io.github.vstiago/atlas-risco-br -->` README marker, `docs/PUBLISHING.md`, and `.github/workflows/publish-release.yml` (PyPI + MCP Registry OIDC).
+    - `[x]` `12.3.1` Add validated Official MCP Registry `server.json` (`2025-12-11` schema), `glama.json`, `smithery.yaml`, non-root `Dockerfile`, `<!-- mcp-name: io.github.vstiago/atlas-risco-br -->` README marker, `docs/PUBLISHING.md`, `mypy` typecheck gate, and `.github/workflows/release.yml` (PyPI + MCP Registry OIDC).
 

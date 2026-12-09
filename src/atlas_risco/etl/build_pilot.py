@@ -1526,7 +1526,7 @@ def build_pilot(
             continue
         sz = p.stat().st_size
         total_bytes += sz
-        rc = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{p}')").fetchone()[0])
+        rc = int((con.execute(f"SELECT COUNT(*) FROM read_parquet('{p}')").fetchone() or (0,))[0])
         file_meta[name] = {
             "size_bytes": sz,
             "size_mb": round(sz / 1_048_576, 3),

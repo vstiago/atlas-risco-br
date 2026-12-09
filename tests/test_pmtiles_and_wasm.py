@@ -302,7 +302,7 @@ def test_build_national_web_pack_and_cli(
             f"DESCRIBE SELECT * FROM read_parquet('{pq}')"
         ).fetchall()
         assert all("GEOMETRY" not in str(r[1]).upper() for r in desc), f"{fname} has GEOMETRY col"
-        cnt = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{pq}')").fetchone()[0])
+        cnt = int((con.execute(f"SELECT COUNT(*) FROM read_parquet('{pq}')").fetchone() or (0,))[0])
         assert cnt > 0, f"{fname} unexpectedly empty"
 
     # Confirm susceptible_high was excluded from hazards_mapped_br while R4_very_high kept for both UFs

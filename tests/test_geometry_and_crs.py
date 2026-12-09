@@ -36,9 +36,11 @@ def test_brazil_lon_lat_axis_order(pilot_data_dir: Path) -> None:
     con.execute("INSTALL spatial; LOAD spatial;")
     for fn in SPATIAL_FILES:
         path = pilot_data_dir / fn
-        xmin, xmax, ymin, ymax = con.execute(
+        bounds = con.execute(
             f"SELECT MIN(bbox.xmin), MAX(bbox.xmax), MIN(bbox.ymin), MAX(bbox.ymax) FROM read_parquet('{path}')"
         ).fetchone()
+        assert bounds is not None
+        xmin, xmax, ymin, ymax = bounds
         assert -75.0 <= xmin <= xmax <= -28.0, f"Longitude out of Brazil bounds in {fn}: {xmin}..{xmax}"
         assert -34.5 <= ymin <= ymax <= 6.0, f"Latitude out of Brazil bounds in {fn}: {ymin}..{ymax}"
 
@@ -61,7 +63,7 @@ def test_epsg_5880_metric_distance_accuracy(engine: AtlasEngine, pilot_data_dir:
     assert any(h.match_relation == "inside_polygon" and h.distance_m == 0.0 for h in inside.structural_hazards)
 
     # Offset ~0.009 degrees (~920-1000 m at 22.5S) in EPSG:5880 measurement
-    d_m = con.execute(
+    dist_row = con.execute(
         """
         SELECT ST_Distance(
             ST_Transform(ST_Point(?, ?), 'EPSG:4326', 'EPSG:5880', always_xy := true),
@@ -69,5 +71,7 @@ def test_epsg_5880_metric_distance_accuracy(engine: AtlasEngine, pilot_data_dir:
         )
         """,
         [lon, lat, lon + 0.01, lat],
-    ).fetchone()[0]
+    ).fetchone()
+    assert dist_row is not None
+    d_m = dist_row[0]
     assert 900.0 <= float(d_m) <= 1150.0

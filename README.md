@@ -59,19 +59,49 @@ pip install "atlas-risco-br[geocode]"
 pip install "atlas-risco-br[etl]"
 ```
 
-## MCP Server Setup (`Claude Desktop`, `Cursor`, `VS Code`, `Claude Code`)
+## MCP Server Setup (`Claude Desktop`, `Cursor`, `Claude Code`, `VS Code`)
 
-### Claude Desktop (`claude_desktop_config.json`) & Cursor (`.cursor/mcp.json`)
+### Claude Desktop (`claude_desktop_config.json`)
 
 ```json
 {
   "mcpServers": {
     "atlas-risco-br": {
       "command": "uvx",
-      "args": ["atlas-risco-br"],
-      "env": {
-        "ATLAS_RISCO_OFFLINE": "0"
-      }
+      "args": ["atlas-risco-br"]
+    }
+  }
+}
+```
+
+### Cursor (`.cursor/mcp.json`)
+
+```json
+{
+  "mcpServers": {
+    "atlas-risco-br": {
+      "command": "uvx",
+      "args": ["atlas-risco-br"]
+    }
+  }
+}
+```
+
+### Claude Code (CLI)
+
+```bash
+claude mcp add atlas-risco-br -- uvx atlas-risco-br
+```
+
+### VS Code / GitHub Copilot (`.vscode/mcp.json`)
+
+```json
+{
+  "servers": {
+    "atlas-risco-br": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["atlas-risco-br"]
     }
   }
 }
@@ -157,6 +187,14 @@ risco dados verificar
 
 * [docs/WBS.md](docs/WBS.md) — 3-level Work Breakdown Structure covering `v0.1.0` through `v0.2.1`.
 * [docs/PUBLISHING.md](docs/PUBLISHING.md) — OIDC Trusted Publishing guide for PyPI, Official MCP Registry, Glama, and Smithery.
+
+## Ecossistema Aberto BR
+
+Infraestrutura cívica aberta, determinística e Zero-PII para o Brasil (CLI + SDK Python + MCP):
+
+* **[`vstiago/direitos-br`](https://github.com/vstiago/direitos-br)** — Motor determinístico, zero-PII e servidor MCP (SDK v2) para direitos e benefícios sociais federais do Brasil.
+* **[`vstiago/atlas-risco-br`](https://github.com/vstiago/atlas-risco-br)** — Motor determinístico, local-first e servidor MCP (SDK v2) para risco climático e de desastres no Brasil (`GeoParquet 1.1` / `DuckDB` + alertas CEMADEN/INMET).
+* **[`vstiago/mei-br`](https://github.com/vstiago/mei-br)** — Hub determinístico, offline e zero-PII para MEI e ME no Brasil (LC 123/2006, LC 238/2026 e CGSN 196/198) em PWA, CLI, API REST e MCP.
 
 ## License & Data Attribution
 

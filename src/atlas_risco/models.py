@@ -163,9 +163,9 @@ class ClimateProjectionSummary(BaseModel):
     scenarios_note: str = (
         "Cenários Otimista (RCP4.5 / SSP2-4.5) e Pessimista (RCP8.5 / SSP5-8.5) em escala 0–1 para 2030 e 2050."
     )
-    landslide: HazardClimateProjection
-    flood_flash_flood: HazardClimateProjection
-    water_stress_drought: HazardClimateProjection
+    landslide: HazardClimateProjection | None = None
+    flood_flash_flood: HazardClimateProjection | None = None
+    water_stress_drought: HazardClimateProjection | None = None
 
 
 # --- Tool 2: get_municipality_risk_profile ---

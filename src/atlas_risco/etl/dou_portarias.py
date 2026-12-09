@@ -783,11 +783,14 @@ def merge_dou_into_s2id_parquet(
         if tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
 
-    total_rows = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{s2id_pq}')").fetchone()[0])
+    total_rows = int((con.execute(f"SELECT COUNT(*) FROM read_parquet('{s2id_pq}')").fetchone() or (0,))[0])
     dou_rows = int(
-        con.execute(
-            f"SELECT COUNT(*) FROM read_parquet('{s2id_pq}') WHERE record_source = 'DOU_PORTARIA_MIDR'"
-        ).fetchone()[0]
+        (
+            con.execute(
+                f"SELECT COUNT(*) FROM read_parquet('{s2id_pq}') WHERE record_source = 'DOU_PORTARIA_MIDR'"
+            ).fetchone()
+            or (0,)
+        )[0]
     )
     sz = s2id_pq.stat().st_size
     sha = _sha256_file(s2id_pq)

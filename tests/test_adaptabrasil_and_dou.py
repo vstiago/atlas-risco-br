@@ -87,7 +87,7 @@ def test_enrich_municipalities_with_adaptabrasil_idempotent(tmp_path: Path) -> N
 def test_pilot_municipalities_have_real_adaptabrasil_scores(pilot_data_dir: Path) -> None:
     muni_pq = pilot_data_dir / "municipalities_br.parquet"
     con = duckdb.connect(":memory:")
-    total = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{muni_pq}')").fetchone()[0])
+    total = int((con.execute(f"SELECT COUNT(*) FROM read_parquet('{muni_pq}')").fetchone() or (0,))[0])
     assert total >= 5570
 
     rows = con.execute(

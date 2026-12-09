@@ -125,12 +125,12 @@ def build_national_live_snapshot(
         except (TypeError, ValueError):
             continue
         raw_cm = st.get("codibge")
-        cm_str: str | None = None
+        gauge_cm: str | None = None
         if raw_cm is not None:
             try:
-                cm_str = str(int(raw_cm))
+                gauge_cm = str(int(raw_cm))
             except (TypeError, ValueError):
-                cm_str = None
+                gauge_cm = None
         acc = st.get("acumulado")
         acc_val = round(float(acc), 2) if acc is not None else None
         if acc_val is not None:
@@ -138,10 +138,10 @@ def build_national_live_snapshot(
                 over_30 += 1
             if acc_val >= 50.0:
                 over_50 += 1
-        if cm_str is not None:
-            cur = muni_rain_max_24h.get(cm_str)
+        if gauge_cm is not None:
+            cur = muni_rain_max_24h.get(gauge_cm)
             if cur is None:
-                muni_rain_max_24h[cm_str] = {
+                muni_rain_max_24h[gauge_cm] = {
                     "max_24h_mm": acc_val if acc_val is not None else 0.0,
                     "station_count": 1,
                 }
@@ -156,7 +156,7 @@ def build_national_live_snapshot(
                 "properties": {
                     "idestacao": st.get("idestacao"),
                     "codestacao": st.get("codestacao"),
-                    "codibge": int(cm_str) if cm_str is not None else None,
+                    "codibge": int(gauge_cm) if gauge_cm is not None else None,
                     "nome": st.get("nomeestacao"),
                     "acumulado_24h_mm": acc_val,
                     "status": st.get("status"),

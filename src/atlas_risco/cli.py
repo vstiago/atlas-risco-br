@@ -142,6 +142,8 @@ def municipio_cmd(ctx: click.Context, muni_query: str, uf: str | None, as_json: 
         cp = res.climate_projections
         click.echo("Projeções Climáticas AdaptaBrasil MCTI (Presente -> 2030 / 2050 Pessimista):")
         for h in (cp.landslide, cp.flood_flash_flood, cp.water_stress_drought):
+            if h is None:
+                continue
             click.echo(
                 f"  - {h.hazard_name}: {h.present_score} ({h.present_class or 'N/D'}) -> "
                 f"2030={h.y2030_pessimistic} / 2050={h.y2050_pessimistic} ({h.y2050_pessimistic_class or 'N/D'}) "

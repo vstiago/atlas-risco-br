@@ -202,11 +202,14 @@ def enrich_municipalities_with_adaptabrasil(
         if tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
 
-    rc = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{muni_pq}')").fetchone()[0])
+    rc = int((con.execute(f"SELECT COUNT(*) FROM read_parquet('{muni_pq}')").fetchone() or (0,))[0])
     matched = int(
-        con.execute(
-            f"SELECT COUNT(*) FROM read_parquet('{muni_pq}') WHERE adapta_flood_2050_pess IS NOT NULL"
-        ).fetchone()[0]
+        (
+            con.execute(
+                f"SELECT COUNT(*) FROM read_parquet('{muni_pq}') WHERE adapta_flood_2050_pess IS NOT NULL"
+            ).fetchone()
+            or (0,)
+        )[0]
     )
     sz = muni_pq.stat().st_size
     sha = _sha256_file(muni_pq)

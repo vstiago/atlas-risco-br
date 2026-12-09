@@ -13,21 +13,21 @@ Antes de publicar a primeira tag `v0.2.1`, cadastre o Trusted Publisher na sua c
 | **PyPI Project Name** | `atlas-risco-br` |
 | **Owner** | `vstiago` |
 | **Repository name** | `atlas-risco-br` |
-| **Workflow name** | `publish-release.yml` |
+| **Workflow name** | `release.yml` |
 | **Environment name** | `pypi` |
 
 Verificação rápida:
 - No GitHub (`Settings → Environments`), você pode opcionalmente criar o environment `pypi` com proteção por tag/branch `main` ou revisão manual.
-- O pacote roda via `pypa/gh-action-pypi-publish@release/v1` em [.github/workflows/publish-release.yml](../.github/workflows/publish-release.yml).
+- O pacote roda via `pypa/gh-action-pypi-publish@release/v1` em [.github/workflows/release.yml](../.github/workflows/release.yml).
 
 ---
 
 ## 2. Disparando um Release (`PyPI` + `Official MCP Registry`)
 
-Toda tag semântica `vX.Y.Z` (ex.: `v0.2.1`) dispara automaticamente os 3 estágios de [.github/workflows/publish-release.yml](../.github/workflows/publish-release.yml):
+Toda tag semântica `vX.Y.Z` (ex.: `v0.2.1`) dispara automaticamente os 3 estágios de [.github/workflows/release.yml](../.github/workflows/release.yml):
 
-1. **`build`**: confere alinhamento entre `pyproject.toml`, `src/atlas_risco/__init__.py`, `server.json`, `README.md` (`<!-- mcp-name: io.github.vstiago/atlas-risco-br -->`) e tag Git; roda `ruff` + `pytest`; e garante artefatos `< 1 MB` via `uv build`.
-2. **`publish-pypi`**: publica o wheel (`~131 KB`) e o source tarball (`~114 KB`) em `https://pypi.org/project/atlas-risco-br/`.
+1. **`build`**: confere alinhamento entre `pyproject.toml`, `src/atlas_risco/__init__.py`, `server.json`, `README.md` (`<!-- mcp-name: io.github.vstiago/atlas-risco-br -->`) e tag Git; roda `ruff`, `mypy` + `pytest`; e garante artefatos `< 1 MB` via `uv build`.
+2. **`publish-pypi`**: publica o wheel (`~133 KB`) e o source tarball (`~116 KB`) em `https://pypi.org/project/atlas-risco-br/`.
 3. **`publish-mcp-registry`**: baixa o `mcp-publisher` (`v1.8.23`) com verificação **Sigstore (`cosign`)**, autentica por `github-oidc` (`io.github.vstiago/*`) e registra [server.json](../server.json) em `https://registry.modelcontextprotocol.io/`.
 
 Comandos locais para criar o release quando o Trusted Publisher no PyPI estiver configurado:
@@ -39,13 +39,13 @@ git tag v0.2.1
 git push origin v0.2.1
 ```
 
-> **Nota:** Tags de snapshot de dados (`data-v2026.12.06`) não disparam `publish-release.yml` — apenas tags `v[0-9]+.[0-9]+.[0-9]*`.
+> **Nota:** Tags de snapshot de dados (`data-v2026.12.06`) não disparam `release.yml` — apenas tags `v*`.
 
 ---
 
 ## 3. Verificação e Diretórios MCP Secundários
 
-Depois que a action `Publish Package to PyPI & MCP Registry` concluir:
+Depois que a action `Release to PyPI & Official MCP Registry` concluir:
 
 1. **Testar instalação zero-config com `uvx`:**
    ```bash
@@ -61,10 +61,13 @@ Depois que a action `Publish Package to PyPI & MCP Registry` concluir:
    ```
 
 3. **Glama (`https://glama.ai/mcp/servers`):**
-   - O arquivo [glama.json](../glama.json) já declara `vstiago` como maintainer. Caso o repositório seja indexado via crawler/Official Registry, basta acessar **Claim ownership** autenticado no GitHub como `@vstiago`.
+   - O arquivo [glama.json](../glama.json) já declara `vstiago` como maintainer. Acesse **Add Server** com `https://github.com/vstiago/atlas-risco-br` e depois **Claim ownership** autenticado no GitHub como `@vstiago`.
 
-4. **Smithery (`https://smithery.ai`):**
+4. **mcp.so (`https://mcp.so/submit`):**
+   - Submeta o repositório `https://github.com/vstiago/atlas-risco-br` com nome `atlas-risco-br` e comando `uvx atlas-risco-br`.
+
+5. **Smithery (`https://smithery.ai`):**
    - O arquivo [smithery.yaml](../smithery.yaml) declara o comando `uvx atlas-risco-br` (`stdio`) e as opções `offline` e `statesDir`. Acesse **Add Server / Import GitHub Repo** informando `vstiago/atlas-risco-br`.
 
-5. **Awesome Lists (opcional):**
+6. **Awesome Lists (opcional):**
    - Abra um PR adicionando `vstiago/atlas-risco-br` em repositórios comunitários como `punkpeye/awesome-mcp-servers` (categoria GIS / Climate / Government Open Data).

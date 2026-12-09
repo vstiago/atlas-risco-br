@@ -785,7 +785,7 @@ def build_national_web_pack(
         files_meta: dict[str, dict[str, Any]] = {}
         for fn in WEB_PARQUET_FILES:
             fp = out_dir / fn
-            rc = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{fp}')").fetchone()[0])
+            rc = int((con.execute(f"SELECT COUNT(*) FROM read_parquet('{fp}')").fetchone() or (0,))[0])
             files_meta[fn] = {
                 "size_bytes": fp.stat().st_size,
                 "size_mb": round(fp.stat().st_size / 1_048_576, 3),

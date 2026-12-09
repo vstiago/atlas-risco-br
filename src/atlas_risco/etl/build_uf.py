@@ -121,7 +121,7 @@ def build_uf(
             WHERE abbrev_state = '{uf_norm}'
             """
         )
-        muni_count = int(con.execute("SELECT COUNT(*) FROM uf_munis").fetchone()[0])
+        muni_count = int((con.execute("SELECT COUNT(*) FROM uf_munis").fetchone() or (0,))[0])
         if muni_count == 0:
             raise RuntimeError(f"Nenhum município encontrado para UF={uf_norm}")
 
@@ -132,6 +132,7 @@ def build_uf(
             FROM uf_munis
             """
         ).fetchone()
+        assert ext_row is not None
         tight_bbox = (float(ext_row[0]), float(ext_row[1]), float(ext_row[2]), float(ext_row[3]))
         pad_bbox = (
             tight_bbox[0] - 0.25,
@@ -1004,7 +1005,7 @@ def build_uf(
             p = uf_out / name
             sz = p.stat().st_size
             total_bytes += sz
-            rc = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{p}')").fetchone()[0])
+            rc = int((con.execute(f"SELECT COUNT(*) FROM read_parquet('{p}')").fetchone() or (0,))[0])
             file_meta[name] = {
                 "size_bytes": sz,
                 "size_mb": round(sz / 1_048_576, 3),
@@ -1215,7 +1216,7 @@ def build_national_core(
         file_meta: dict[str, dict[str, Any]] = {}
         for fn in ("municipalities_br.parquet", "s2id_history_br.parquet"):
             p = out_dir / fn
-            rc = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{p}')").fetchone()[0])
+            rc = int((con.execute(f"SELECT COUNT(*) FROM read_parquet('{p}')").fetchone() or (0,))[0])
             file_meta[fn] = {
                 "size_bytes": p.stat().st_size,
                 "size_mb": round(p.stat().st_size / 1_048_576, 3),

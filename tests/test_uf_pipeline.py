@@ -149,7 +149,7 @@ def _write_synthetic_se_pack(uf_dir: Path) -> None:
     ):
         p = uf_dir / fn
         total_bytes += p.stat().st_size
-        rc = int(con.execute(f"SELECT COUNT(*) FROM read_parquet('{p}')").fetchone()[0])
+        rc = int((con.execute(f"SELECT COUNT(*) FROM read_parquet('{p}')").fetchone() or (0,))[0])
         files_meta[fn] = {
             "size_bytes": p.stat().st_size,
             "size_mb": round(p.stat().st_size / 1_048_576, 3),

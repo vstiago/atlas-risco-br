@@ -846,12 +846,12 @@ class AtlasEngine:
         if inside_hits:
             highest_tier = max(
                 (h.risk_tier for h in inside_hits),
-                key=lambda t: RISK_TIER_RANK.get(t, 0),
+                key=lambda t: RISK_TIER_RANK.get(t or "", 0),
             )
         elif hits:
             highest_tier = max(
                 (h.risk_tier for h in hits),
-                key=lambda t: RISK_TIER_RANK.get(t, 0),
+                key=lambda t: RISK_TIER_RANK.get(t or "", 0),
             )
 
         return CheckLocationRiskOutput(
@@ -897,22 +897,20 @@ class AtlasEngine:
         fac_inside = 0
         fac_pq = self._facilities_file_for_muni(muni)
         if fac_pq is not None and fac_pq.exists():
-            fac_inside = int(
-                con.execute(
-                    f"SELECT COUNT(*) FROM read_parquet('{fac_pq}') WHERE code_muni = ? AND in_high_risk_polygon",
-                    [cm],
-                ).fetchone()[0]
-            )
+            row_fac = con.execute(
+                f"SELECT COUNT(*) FROM read_parquet('{fac_pq}') WHERE code_muni = ? AND in_high_risk_polygon",
+                [cm],
+            ).fetchone()
+            fac_inside = int(row_fac[0]) if row_fac else 0
 
         dams_cnt = 0
         dams_pq = self._dams_file_for_muni(muni)
         if dams_pq is not None and dams_pq.exists():
-            dams_cnt = int(
-                con.execute(
-                    f"SELECT COUNT(*) FROM read_parquet('{dams_pq}') WHERE code_muni = ?",
-                    [cm],
-                ).fetchone()[0]
-            )
+            row_dam = con.execute(
+                f"SELECT COUNT(*) FROM read_parquet('{dams_pq}') WHERE code_muni = ?",
+                [cm],
+            ).fetchone()
+            dams_cnt = int(row_dam[0]) if row_dam else 0
 
         s2id_total, s2id_rec, s2id_2020, dou_cur = (0, 0, 0, 0)
         s2id_pq = self._s2id_pq()
@@ -1058,7 +1056,7 @@ class AtlasEngine:
             """,
             params,
         ).fetchone()
-        total_cnt, rec_cnt = int(agg[0]), int(agg[1])
+        total_cnt, rec_cnt = (int(agg[0]), int(agg[1])) if agg else (0, 0)
 
         tip_rows = con.execute(
             f"""
@@ -1391,9 +1389,8 @@ class AtlasEngine:
         total_munis = 0
         muni_pq = self._muni_pq()
         if muni_pq.exists():
-            total_munis = int(
-                self._conn().execute(f"SELECT COUNT(*) FROM read_parquet('{muni_pq}')").fetchone()[0]
-            )
+            row_m = self._conn().execute(f"SELECT COUNT(*) FROM read_parquet('{muni_pq}')").fetchone()
+            total_munis = int(row_m[0]) if row_m else 0
         installed_ufs = list_installed_uf_packs(self._state_roots())
         uf_count = len(installed_ufs)
         if pack_dir is not None and (pack_dir / "web_manifest.json").is_file():

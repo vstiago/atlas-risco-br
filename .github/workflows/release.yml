@@ -1,9 +1,9 @@
-name: Publish Package to PyPI & MCP Registry
+name: Release to PyPI & Official MCP Registry
 
 on:
   push:
     tags:
-      - "v[0-9]+.[0-9]+.[0-9]*"
+      - "v*"
   workflow_dispatch:
     inputs:
       publish_mcp_registry:
@@ -20,8 +20,8 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
-      - name: Install dev dependencies
-        run: uv sync --extra dev
+      - name: Install dev and ETL dependencies
+        run: uv sync --extra dev --extra etl
       - name: Verify version & MCP Registry manifest consistency
         shell: python3 {0}
         env:
@@ -49,8 +49,14 @@ jobs:
               tag_ver = ref.removeprefix("refs/tags/v")
               assert tag_ver == pkg_ver, f"Git tag version {tag_ver} != pyproject.toml version {pkg_ver}"
           print(f"Verified consistent release metadata for {srv['name']}=={pkg_ver}")
-      - name: Run Ruff lint & offline test suite
-        run: uv run ruff check src tests && uv run pytest -q
+      - name: Run Ruff lint
+        run: uv run ruff check src tests
+      - name: Run mypy typecheck
+        run: uv run mypy src tests
+      - name: Run pytest offline test suite
+        env:
+          ATLAS_RISCO_OFFLINE: "1"
+        run: uv run pytest -q
       - name: Build zero-bloat wheel and sdist
         run: |
           uv build --out-dir pypi_dist
