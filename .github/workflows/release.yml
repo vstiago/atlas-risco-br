@@ -60,6 +60,7 @@ jobs:
       - name: Build zero-bloat wheel and sdist
         run: |
           uv build --out-dir pypi_dist
+          rm -f pypi_dist/.gitignore
           python3 -c '
           from pathlib import Path
           files = list(Path("pypi_dist").iterdir())
