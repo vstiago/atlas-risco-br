@@ -1,0 +1,97 @@
+# atlas-risco-br
+
+> Motor open-source (MIT), local-first e Zero-PII de risco climático e de desastres no Brasil (`GeoParquet 1.1` / `DuckDB` + Python SDK + CLI `risco` + servidor MCP v2 `stdio` + Explorador Web estático MapLibre/PMTiles/DuckDB-Wasm).
+
+- Web Explorer (Nacional, 5.573 municípios): https://vstiago.github.io/atlas-risco-br/
+- Repositório: https://github.com/vstiago/atlas-risco-br
+- Pacote PyPI: `atlas-risco-br` (`v0.2.1`, Python `>=3.12`) — `uvx atlas-risco-br` / `uvx --from atlas-risco-br risco status`
+- Official MCP Registry: `io.github.vstiago/atlas-risco-br`
+- Snapshot Compilado (`27 UFs`, GeoParquet 1.1 / `OGC:CRS84`): https://github.com/vstiago/atlas-risco-br/releases/tag/data-v2026.12.06
+- Ecossistema Aberto BR: [Portal Cidadão](https://vstiago.github.io/), [`direitos-br`](https://vstiago.github.io/direitos-br/), [`mei-br`](https://vstiago.github.io/mei-br/), [`estudante-br`](https://vstiago.github.io/estudante-br/).
+
+## Aviso de Segurança de Vida (Life-Safety Disclaimer)
+
+Ferramenta informativa **não-oficial** baseada em dados públicos compilados. A ausência de polígono mapeado **NÃO garante ausência de risco**. Não substitui alertas oficiais nem ordens de evacuação. Em emergência no Brasil, acione imediatamente:
+- **Defesa Civil:** `199`
+- **Corpo de Bombeiros:** `193`
+- **SAMU:** `192`
+- **Defesa Civil Alerta:** Cell Broadcast (4G/5G sem cadastro)
+
+## Explorador Web Estático (`https://vstiago.github.io/atlas-risco-br/`)
+
+- Cobre todos os **5.573 municípios brasileiros (27 UFs)** diretamente no navegador, sem servidor backend.
+- **MapLibre GL JS + PMTiles v3** (`56.38 MB`, zooms `z3–z12`) para camadas vetoriais nacionais (setores de risco R3/R4, BATER, manchas ZAS/ZSS de barragens, escolas e unidades de saúde).
+- **DuckDB-Wasm sobre GeoParquet** via HTTP Range Requests (`37.87 MB` em 6 arquivos Parquet escalares: índice municipal, CEPs, histórico S2iD/DOU, barragens, equipamentos expostos e áreas mapeadas).
+- **Sobreposição Live a cada 3 horas** (`live_national.json` atualizado via GitHub Actions `0 */3 * * *`) com avisos CAP do INMET, alertas ativos e pluviômetros 24h do CEMADEN, além de simulador interativo de gatilho pluviométrico (`0–150 mm/24h`).
+
+## Servidor MCP v2 (`stdio`, 6 tools estritamente read-only)
+
+Implementado com `mcp>=2.3.0,<3.0.0`. Todas as 6 ferramentas expõem `readOnlyHint=True`, `destructiveHint=False` e `idempotentHint=True`, incluindo aviso de segurança de vida e proveniência nos retornos.
+
+- Execução sem instalação: `uvx atlas-risco-br` (ou `atlas-risco-mcp` após `uv tool install atlas-risco-br` / `pip install atlas-risco-br`).
+
+1. `check_location_risk(lat=None, lon=None, cep=None, address=None, proximity_radius_m=500, include_live_alerts=False)`
+   Interseção espacial determinística contra polígonos estruturais de risco (deslizamento, corrida de massa, inundação, enxurrada, subsidência, mancha ZAS/ZSS de barragem) e barragens SNISB/ANM próximas para coordenadas, CEP de 8 dígitos ou endereço local (`[geocode]`).
+2. `get_municipality_risk_profile(muni_query, uf=None)`
+   Perfil estrutural municipal (nome ou código IBGE de 7 dígitos), ressalvas de cobertura cartográfica SGB/BATER, população/domicílios expostos (Censo 2022), projeções climáticas AdaptaBrasil `2030`/`2050`, contagem de equipamentos críticos e resumo S2iD/DOU.
+3. `list_disaster_history(muni_query, uf=None, since_year=None, cobrade=None, only_recognized=False, limit=50)`
+   Histórico oficial de desastres e reconhecimentos federais de Situação de Emergência / Estado de Calamidade Pública (MIDR/S2iD Atlas Digital `1991–2025` + Portarias SEDEC/MIDR no DOU `2026`).
+4. `get_critical_exposure(muni_query, uf=None, facility_type=None, include_250m_buffer=True)`
+   População e domicílios deduplicados (Censo 2022) e hospitais/UPA/UBS (CNES) + escolas (INEP) dentro ou em buffer de 250 m de setores de alto risco (`facility_type`: `hospital_upa`, `ubs_health_clinic`, `school`).
+5. `get_active_alerts(muni_query, uf=None, offline=False)`
+   Alertas ativos (com fallback de cache offline): avisos meteorológicos INMET, alertas geo/hidrológicos e pluviômetros 24h do CEMADEN, focos de queimadas INPE 24h e acumulado/previsão de chuva Open-Meteo 72h.
+6. `get_dataset_status()`
+   Inspeciona pacotes GeoParquet 1.1 instalados, tag do snapshot, integridade/tamanhos, pacotes estaduais (UFs), status do cache ao vivo e disponibilidade do extra opcional `geocodebr`.
+
+## CLI (`risco`) e Instalação
+
+```bash
+uvx atlas-risco-br                         # inicia o servidor MCP v2 (stdio)
+uvx --from atlas-risco-br risco status     # inspeciona snapshot e pacotes locais
+uv tool install atlas-risco-br             # instala CLI `risco` e MCP `atlas-risco-mcp`
+pip install "atlas-risco-br[geocode]"      # geocodificação offline CNEFE via IPEA geocodebr
+pip install "atlas-risco-br[etl]"          # ETL completo das 27 UFs, DOU e PMTiles
+```
+
+Subcomandos principais (`risco`):
+- `risco check` (`--lat`, `--lon`, `--cep`, `--address`, `--radius`, `--live-alerts`, `--offline`, `--json`)
+- `risco municipio <muni_query>` (`--uf`, `--json`)
+- `risco historico <muni_query>` (`--uf`, `--since`, `--cobrade`, `--only-recognized`, `--limit`, `--json`)
+- `risco exposicao <muni_query>` (`--uf`, `--facility-type`, `--json`)
+- `risco alertas <muni_query>` (`--uf`, `--offline`, `--json`)
+- `risco status` (`--json`)
+- `risco mapa` (`--host`, `--port`) — servidor local Starlette + MapLibre
+- `risco export-web` (`--out-dir`, `--refresh-live`, `--web-pack-dir`) — gera bundle estático para GitHub Pages
+- `risco dados listar | baixar | compilar-uf | instalar-zip | verificar | atualizar-adaptabrasil | atualizar-dou | compilar-web-nacional`
+
+## Modo Air-Gapped / Offline Estrito e Variáveis de Ambiente
+
+Baixe os pacotes desejados uma vez (`risco dados baixar --nacional --uf RJ`) e execute com `ATLAS_RISCO_OFFLINE=1` para garantir zero requisições HTTP de saída:
+
+- `ATLAS_RISCO_OFFLINE=1` — bloqueia chamadas externas; opera estritamente com GeoParquet e cache local.
+- `ATLAS_RISCO_STATES_DIR` — diretório dos pacotes estaduais `states/<UF>` (padrão: `~/.local/share/atlas-risco-br/states`).
+- `ATLAS_RISCO_DATA_DIR` — diretório do núcleo nacional / piloto GeoParquet (padrão: `~/.local/share/atlas-risco-br/pilot`).
+- `ATLAS_RISCO_CACHE_DIR` — diretório opcional de cache dos alertas ao vivo.
+- `ATLAS_RISCO_NO_AUTO_BOOTSTRAP=1` — desativa o download automático de `national-core.zip` na primeira consulta online.
+- `ATLAS_RISCO_WEB_PACK_DIR` — diretório opcional contendo `atlas_risco_br.pmtiles` e Parquets DuckDB-Wasm.
+
+## Garantias de Privacidade (Zero-PII / LGPD)
+
+- **Consultas espaciais locais:** coordenadas, CEPs de 8 dígitos e endereços são resolvidos e intersectados **exclusivamente no dispositivo** (`DuckDB` + `ST_Intersects`) ou na aba do navegador (`DuckDB-Wasm` + `PMTiles`).
+- **Clima apenas por centroide municipal:** requisições opcionais ao vivo (INMET, CEMADEN, INPE, Open-Meteo) consultam estritamente pelo código IBGE ou centroide público do município — coordenadas do usuário e CEPs nunca deixam o dispositivo.
+
+## Fontes Oficiais de Dados
+
+- **Camada A (Offline GeoParquet 1.1 — 27 UFs / 5.573 municípios + 6 pilotos em `data/pilot/`):**
+  - **SGB/CPRM:** Setorização de Áreas de Alto e Muito Alto Risco (`R3`/`R4`) e Cartas de Suscetibilidade.
+  - **IBGE / CEMADEN:** BATER (Base Territorial Estatística de Áreas de Risco), Censo Demográfico 2022 (população e domicílios ponderados por área) e CNEFE 2022 (`928.481` centroides de CEP).
+  - **ANA / SNISB:** Cadastro de barragens (CRI/DPA) e corredores/manchas de inundação (incl. RS 2025).
+  - **ANM / SIGBM:** Barragens de mineração e polígonos de mancha de inundação (`ZAS`/`ZSS`).
+  - **MIDR / SEDEC (S2iD + DOU):** Atlas Digital de Desastres (`1991–2025`) + Portarias federais SEDEC/MIDR no Diário Oficial da União (`2026`), totalizando `76.873` registros.
+  - **AdaptaBrasil MCTI / INPE:** Índices municipais de ameaça climática (`Presente`, `2030` e `2050`) para `5.570` municípios.
+  - **CNES/DataSUS & INEP:** Hospitais, UPAs, UBSs e escolas de educação básica.
+- **Camada B (Alertas e Chuva ao Vivo com Fallback Offline):**
+  - **INMET:** Avisos meteorológicos severos (CAP).
+  - **CEMADEN:** Alertas geo-hidrológicos ativos (`wsAlertas2`) e pluviômetros 24h (`311_24.json`, com detecção de defasagem `<6h`).
+  - **INPE Queimadas:** Focos ativos de calor (`focos_diario_br`).
+  - **Open-Meteo:** Chuva acumulada (72h anteriores) e previsão quantitativa (72h futuras) no centroide municipal.

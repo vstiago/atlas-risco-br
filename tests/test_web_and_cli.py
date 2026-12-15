@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from click.testing import CliRunner
@@ -9,7 +12,7 @@ from starlette.testclient import TestClient
 
 from atlas_risco.cli import main as cli_main
 from atlas_risco.engine import AtlasEngine
-from atlas_risco.web.exporter import export_static_site
+from atlas_risco.web.exporter import SITE_URL, export_static_site
 from atlas_risco.web.server import create_app
 
 
@@ -51,6 +54,10 @@ def test_starlette_web_api_and_static_export(engine: AtlasEngine, tmp_path: Path
     assert "Atlas Risco BR" in r_home.text
     assert "Defesa Civil 199" in r_home.text
 
+    for route in ("/favicon.ico", "/llms.txt", "/manifest.webmanifest", "/og-image.png", "/sitemap.xml"):
+        r_asset = client.get(route)
+        assert r_asset.status_code == 200, f"Expected 200 for {route}, got {r_asset.status_code}"
+
     r_boot = client.get("/api/bootstrap")
     assert r_boot.status_code == 200
     cities = r_boot.json()["cities"]
@@ -74,5 +81,56 @@ def test_starlette_web_api_and_static_export(engine: AtlasEngine, tmp_path: Path
     html = (out_dir / "index.html").read_text(encoding="utf-8")
     assert "./styles.css" in html
     assert "./app.js" in html
+    assert "./llms.txt" in html
+    assert "./manifest.webmanifest" in html
+    assert "./icons/icon.svg" in html
+    assert "./favicon.ico" in html
+    assert "./icons/icon-192.png" in html
+    assert "/static/" not in html
+    assert 'property="og:image"' in html
+    assert f"{SITE_URL}og-image.png" in html
+    assert 'name="twitter:card" content="summary_large_image"' in html
+
+    # Validate JSON-LD structured data
+    ld_match = re.search(
+        r'<script\s+type="application/ld\+json">\s*(.*?)\s*</script>',
+        html,
+        flags=re.DOTALL,
+    )
+    assert ld_match is not None, "Missing JSON-LD script block in exported index.html"
+    ld_data = json.loads(ld_match.group(1))
+    assert ld_data["@type"] == "WebApplication"
+    assert ld_data["url"] == SITE_URL
+    assert ld_data["isAccessibleForFree"] is True
+
+    # Validate sitemap.xml
+    sitemap_path = out_dir / "sitemap.xml"
+    assert sitemap_path.is_file()
+    sitemap_root = ET.fromstring(sitemap_path.read_text(encoding="utf-8"))
+    ns = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+    locs = [el.text for el in sitemap_root.findall("sm:url/sm:loc", ns)]
+    assert SITE_URL in locs
+
+    # Validate llms.txt, og-image.png, favicon.ico
+    llms_text = (out_dir / "llms.txt").read_text(encoding="utf-8")
+    assert "atlas-risco-br" in llms_text
+    assert "check_location_risk" in llms_text
+    assert "ATLAS_RISCO_OFFLINE=1" in llms_text
+    assert (out_dir / "og-image.png").is_file()
+    assert (out_dir / "og-image.png").stat().st_size > 10_000
+    assert (out_dir / "favicon.ico").is_file()
+    assert (out_dir / "favicon.ico").stat().st_size > 0
+
+    # Validate manifest.webmanifest and every referenced icon exists
+    manifest_path = out_dir / "manifest.webmanifest"
+    assert manifest_path.is_file()
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["start_url"] == "./"
+    assert manifest["theme_color"] == "#156599"
+    assert len(manifest["icons"]) == 4
+    for icon in manifest["icons"]:
+        icon_file = out_dir / icon["src"].lstrip("./")
+        assert icon_file.is_file(), f"Manifest icon missing in export: {icon['src']}"
+
     assert (out_dir / "data" / "city_2704302.json").exists()
     assert (out_dir / "data" / "live_3109006.json").exists()

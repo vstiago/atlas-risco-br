@@ -1,0 +1,37 @@
+{
+  "name": "Atlas Risco BR — Explorador Territorial de Risco Climático e Desastres",
+  "short_name": "Atlas Risco BR",
+  "description": "Explorador territorial local-first e Zero-PII de riscos climáticos e geohidrológicos nos 5.573 municípios do Brasil: áreas R3/R4, BATER, barragens SNISB/ANM, escolas/UBS e alertas INMET/CEMADEN.",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#156599",
+  "background_color": "#f5f7fa",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

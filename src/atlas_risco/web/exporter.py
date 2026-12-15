@@ -3,13 +3,34 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
+from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 from typing import Any
 
 from atlas_risco.constants import PILOT_MUNICIPALITIES
 from atlas_risco.engine import AtlasEngine
+
+SITE_URL = "https://vstiago.github.io/atlas-risco-br/"
+_STATIC_ATTR_RE = re.compile(r'(["\'])/static/')
+
+
+def build_sitemap_xml(site_url: str = SITE_URL, lastmod: str | None = None) -> str:
+    """Build standard XML sitemap listing the canonical Atlas Risco BR site URL."""
+    date_str = lastmod or datetime.now(UTC).date().isoformat()
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        "  <url>\n"
+        f"    <loc>{site_url}</loc>\n"
+        f"    <lastmod>{date_str}</lastmod>\n"
+        "    <changefreq>weekly</changefreq>\n"
+        "    <priority>1.0</priority>\n"
+        "  </url>\n"
+        "</urlset>\n"
+    )
 
 
 def export_static_site(
@@ -29,19 +50,36 @@ def export_static_site(
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
 
     static_src = Path(str(resources.files("atlas_risco").joinpath("web").joinpath("static")))
-    for fname in ("index.html", "styles.css", "app.js", "duckdb_client.js"):
+    for fname in (
+        "index.html",
+        "styles.css",
+        "app.js",
+        "duckdb_client.js",
+        "llms.txt",
+        "manifest.webmanifest",
+    ):
         src_file = static_src / fname
         if not src_file.exists():
             continue
         content = src_file.read_text(encoding="utf-8")
         if fname == "index.html":
-            # Rewrite /static/ paths to relative paths for static hosting
-            content = (
-                content.replace("/static/styles.css", "./styles.css")
-                .replace("/static/duckdb_client.js", "./duckdb_client.js")
-                .replace("/static/app.js", "./app.js")
-            )
+            # Rewrite all /static/... references to relative ./... paths for static hosting
+            content = _STATIC_ATTR_RE.sub(r"\1./", content)
         (out_dir / fname).write_text(content, encoding="utf-8")
+
+    for bin_fname in ("og-image.png", "favicon.ico"):
+        src_bin = static_src / bin_fname
+        if src_bin.exists():
+            shutil.copy2(src_bin, out_dir / bin_fname)
+
+    icons_src = static_src / "icons"
+    if icons_src.is_dir():
+        icons_out = out_dir / "icons"
+        if icons_out.exists():
+            shutil.rmtree(icons_out)
+        shutil.copytree(icons_src, icons_out)
+
+    (out_dir / "sitemap.xml").write_text(build_sitemap_xml(), encoding="utf-8")
 
     # Also keep /static/ copy clean
     static_copy = out_dir / "static"

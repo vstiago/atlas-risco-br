@@ -105,6 +105,26 @@ def create_app(engine: AtlasEngine) -> Starlette:
     async def index(_request: Request) -> FileResponse:
         return FileResponse(static_path / "index.html")
 
+    async def favicon(_request: Request) -> FileResponse:
+        return FileResponse(static_path / "favicon.ico", media_type="image/x-icon")
+
+    async def llms_txt(_request: Request) -> FileResponse:
+        return FileResponse(static_path / "llms.txt", media_type="text/plain; charset=utf-8")
+
+    async def manifest_webmanifest(_request: Request) -> FileResponse:
+        return FileResponse(
+            static_path / "manifest.webmanifest",
+            media_type="application/manifest+json",
+        )
+
+    async def og_image(_request: Request) -> FileResponse:
+        return FileResponse(static_path / "og-image.png", media_type="image/png")
+
+    async def sitemap_xml(_request: Request) -> Response:
+        from atlas_risco.web.exporter import build_sitemap_xml
+
+        return Response(content=build_sitemap_xml(), media_type="application/xml")
+
     def api_bootstrap(_request: Request) -> JSONResponse:
         return JSONResponse(engine.get_web_bootstrap())
 
@@ -186,6 +206,11 @@ def create_app(engine: AtlasEngine) -> Starlette:
 
     routes = [
         Route("/", index),
+        Route("/favicon.ico", favicon),
+        Route("/llms.txt", llms_txt),
+        Route("/manifest.webmanifest", manifest_webmanifest),
+        Route("/og-image.png", og_image),
+        Route("/sitemap.xml", sitemap_xml),
         Route("/api/bootstrap", api_bootstrap),
         Route("/api/municipalities", api_municipalities),
         Route("/api/city/{code_muni:int}", api_city),

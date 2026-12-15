@@ -4,7 +4,54 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Atlas Risco BR — Explorador Territorial de Risco Climático e Desastres</title>
-  <meta name="description" content="Motor local-first brasileiro de riscos climáticos e geohidrológicos: áreas R3/R4, BATER, manchas de barragens, Censo 2022, escolas/UBS e chuva em tempo real." />
+  <meta name="description" content="Motor local-first e Zero-PII de riscos climáticos e geohidrológicos nos 5.573 municípios do Brasil: áreas R3/R4, BATER, manchas de barragens SNISB/ANM, Censo 2022, escolas/UBS e alertas INMET/CEMADEN." />
+  <meta name="theme-color" content="#156599" />
+  <link rel="canonical" href="https://vstiago.github.io/atlas-risco-br/" />
+  <link rel="alternate" type="text/plain" href="/static/llms.txt" title="LLMs Guide" />
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="./sitemap.xml" />
+  <link rel="manifest" href="/static/manifest.webmanifest" />
+  <link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/static/favicon.ico" sizes="any" />
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png" />
+
+  <meta property="og:site_name" content="Atlas Risco BR" />
+  <meta property="og:locale" content="pt_BR" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://vstiago.github.io/atlas-risco-br/" />
+  <meta property="og:title" content="Atlas Risco BR — Explorador Territorial de Risco Climático e Desastres" />
+  <meta property="og:description" content="Motor local-first e Zero-PII de riscos climáticos e geohidrológicos nos 5.573 municípios do Brasil: áreas R3/R4, BATER, barragens SNISB/ANM, Censo 2022, escolas/UBS e alertas INMET/CEMADEN." />
+  <meta property="og:image" content="https://vstiago.github.io/atlas-risco-br/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Atlas Risco BR — Explorador territorial de risco climático e desastres nos 5.573 municípios do Brasil (PMTiles, DuckDB-Wasm, Zero-PII e MCP)" />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Atlas Risco BR — Explorador Territorial de Risco Climático e Desastres" />
+  <meta name="twitter:description" content="Explorador local-first e Zero-PII nos 5.573 municípios do Brasil: áreas R3/R4, BATER, barragens SNISB/ANM, escolas/UBS e alertas INMET/CEMADEN." />
+  <meta name="twitter:image" content="https://vstiago.github.io/atlas-risco-br/og-image.png" />
+  <meta name="twitter:image:alt" content="Atlas Risco BR — Explorador territorial de risco climático e desastres nos 5.573 municípios do Brasil" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "Atlas Risco BR",
+    "description": "Explorador territorial open-source, local-first e Zero-PII de riscos climáticos e de desastres nos 5.573 municípios do Brasil (GeoParquet 1.1, PMTiles v3, DuckDB-Wasm, alertas INMET/CEMADEN e servidor MCP v2).",
+    "url": "https://vstiago.github.io/atlas-risco-br/",
+    "codeRepository": "https://github.com/vstiago/atlas-risco-br",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Any",
+    "inLanguage": "pt-BR",
+    "isAccessibleForFree": true,
+    "license": "https://opensource.org/licenses/MIT",
+    "author": {
+      "@type": "Person",
+      "name": "Tiago",
+      "url": "https://github.com/vstiago"
+    }
+  }
+  </script>
+
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -29,7 +76,7 @@
         <input
           id="search-input"
           type="text"
-          placeholder="Município (5.570), CEP ou lat, lon"
+          placeholder="Município (5.573), CEP ou lat, lon"
           autocomplete="off"
         />
         <ul id="search-suggestions" class="search-suggestions" role="listbox" hidden></ul>
