@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="pt-BR" data-eco-site="atlas">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Página não encontrada — Atlas Risco BR</title>
+    <meta name="robots" content="noindex" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#156599" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1620" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
+    />
+    <link rel="icon" href="/static/icons/icon.svg" type="image/svg+xml" />
+    <script src="/static/vendor/ecobr/theme-init.js"></script>
+    <link rel="stylesheet" href="/static/vendor/ecobr/tokens.css" />
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: var(--bg-canvas);
+        color: var(--ink-primary);
+        font-family: var(--font-sans);
+        line-height: 1.55;
+      }
+      .card {
+        width: 100%;
+        max-width: 720px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border-hairline);
+        border-radius: var(--radius-lg);
+        padding: 28px;
+      }
+      .badge {
+        display: inline-block;
+        padding: 3px 10px;
+        border-radius: 999px;
+        background: var(--civic-green-soft);
+        color: var(--civic-green-ink);
+        border: 1px solid var(--civic-green-border);
+        font-size: 0.82rem;
+        font-weight: 700;
+        margin-bottom: 10px;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 1.65rem;
+        line-height: 1.25;
+      }
+      p {
+        margin: 0 0 16px;
+        color: var(--ink-secondary);
+      }
+      .btn-home {
+        display: inline-block;
+        padding: 10px 18px;
+        border-radius: 8px;
+        background: var(--civic-green-btn);
+        color: #ffffff;
+        text-decoration: none;
+        font-weight: 700;
+        margin-bottom: 18px;
+      }
+      .btn-home:hover { background: var(--civic-green-btn-hover); }
+      .emergency-box {
+        padding: 12px 14px;
+        border-radius: 8px;
+        background: var(--civic-red-soft);
+        border: 1px solid var(--civic-red-border);
+        color: var(--ink-primary);
+        margin-bottom: 16px;
+        font-size: 0.92rem;
+      }
+      .emergency-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      .emg-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: #b91c1c;
+        color: #ffffff;
+        text-decoration: none;
+        font-size: 0.84rem;
+        font-weight: 700;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+        gap: 10px;
+        margin-top: 12px;
+      }
+      .link-item {
+        display: block;
+        padding: 10px 12px;
+        border: 1px solid var(--border-hairline);
+        border-radius: 8px;
+        background: var(--bg-subtle);
+        color: var(--ink-primary);
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 0.92rem;
+      }
+      .link-item:hover { border-color: var(--civic-green); }
+      .note {
+        margin-top: 18px;
+        font-size: 0.84rem;
+        color: var(--ink-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <span class="badge">Erro 404 · Atlas Risco BR</span>
+      <h1>Endereço não encontrado no mapa de risco</h1>
+      <p>
+        A rota acessada não existe ou foi movida. Volte para o explorador interativo de riscos
+        climáticos nos 5.573 municípios do Brasil sem necessidade de cadastro.
+      </p>
+      <a class="btn-home" href="https://vstiago.github.io/atlas-risco-br/">Abrir Atlas Risco BR</a>
+
+      <section class="emergency-box" aria-label="Telefones de emergência">
+        <strong>AVISO DE SEGURANÇA DE VIDA:</strong> em risco imediato de enchente, deslizamento ou
+        rompimento, saia do local e ligue:
+        <div class="emergency-links">
+          <a class="emg-pill" href="tel:199">Defesa Civil 199</a>
+          <a class="emg-pill" href="tel:193">Bombeiros 193</a>
+          <a class="emg-pill" href="tel:192">SAMU 192</a>
+        </div>
+      </section>
+
+      <nav class="grid" aria-label="Portais do Ecossistema Aberto BR">
+        <a class="link-item" href="https://vstiago.github.io/">Início (Hub BR)</a>
+        <a class="link-item" href="https://vstiago.github.io/direitos-br/">Direitos &amp; INSS</a>
+        <a class="link-item" href="https://vstiago.github.io/mei-br/">MEI &amp; Negócios</a>
+        <a class="link-item" href="https://vstiago.github.io/estudante-br/">Estudantes</a>
+      </nav>
+
+      <p class="note">
+        Consultas por município, CEP ou coordenadas funcionam direto no navegador, sem salvar sua
+        localização.
+      </p>
+    </main>
+  </body>
+</html>

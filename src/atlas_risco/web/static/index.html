@@ -1,9 +1,13 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-eco-site="atlas">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="light dark" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://unpkg.com https://cdn.jsdelivr.net blob:; worker-src 'self' blob:; child-src 'self' blob:; style-src 'self' 'unsafe-inline' https://unpkg.com; font-src 'self' https://tiles.openfreemap.org; img-src 'self' data: blob: https://tiles.openfreemap.org https://tile.openstreetmap.org; connect-src 'self' https://unpkg.com https://cdn.jsdelivr.net https://tiles.openfreemap.org https://tile.openstreetmap.org data: blob:; base-uri 'self'; form-action 'self'; object-src 'none'"
+  />
   <title>Atlas Risco BR — Mapa de Chuvas, Enchentes e Deslizamentos</title>
   <meta name="description" content="Mapa gratuito e privado de riscos de alagamento, deslizamento, barragens e alertas de chuva nos 5.573 municípios do Brasil, com dados do CEMADEN, INMET, IBGE e Defesa Civil." />
   <meta name="theme-color" content="#156599" />
@@ -53,16 +57,8 @@
   }
   </script>
 
-  <script>
-    (function () {
-      try {
-        var t = window.localStorage.getItem("ecobr:theme");
-        if (t === "light" || t === "dark") {
-          document.documentElement.setAttribute("data-theme", t);
-        }
-      } catch (_) {}
-    })();
-  </script>
+  <script src="/static/vendor/ecobr/theme-init.js"></script>
+  <link href="/static/vendor/ecobr/tokens.css" rel="stylesheet" />
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <link href="/static/styles.css" rel="stylesheet" />
 </head>
@@ -109,6 +105,11 @@
     </form>
 
     <div class="topbar-utils">
+      <div class="font-ctrl-group" role="group" aria-label="Tamanho do texto">
+        <button type="button" class="util-btn" id="btn-font-dec" title="Diminuir fonte" aria-label="Diminuir tamanho do texto">A-</button>
+        <button type="button" class="util-btn" id="btn-font-reset" title="Fonte padrão" aria-label="Restaurar tamanho padrão do texto">A</button>
+        <button type="button" class="util-btn" id="btn-font-inc" title="Aumentar fonte" aria-label="Aumentar tamanho do texto">A+</button>
+      </div>
       <button type="button" class="util-btn" id="btn-theme-toggle" title="Alternar tema claro ou escuro">Tema: Auto</button>
       <button type="button" class="util-btn" id="btn-about-data">Sobre os dados</button>
     </div>
@@ -224,9 +225,11 @@
     </section>
 
     <aside class="inspector-panel" id="inspector-panel" aria-label="Painel analítico municipal e pontual">
+      <div id="print-dossier-header" class="print-dossier-header"></div>
       <div id="inspector-content" class="inspector-scroll">
         <p class="muted">Carregando dados geoespaciais...</p>
       </div>
+      <div id="print-dossier-footer" class="print-dossier-footer"></div>
     </aside>
   </main>
 
@@ -265,6 +268,7 @@
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js"></script>
   <script src="/static/duckdb_client.js"></script>
-  <script src="/static/app.js"></script>
+  <script type="module" src="/static/ecobr-bridge.js"></script>
+  <script defer src="/static/app.js"></script>
 </body>
 </html>

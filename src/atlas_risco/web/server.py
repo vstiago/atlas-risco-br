@@ -105,6 +105,9 @@ def create_app(engine: AtlasEngine) -> Starlette:
     async def index(_request: Request) -> FileResponse:
         return FileResponse(static_path / "index.html")
 
+    async def not_found_page(_request: Request) -> FileResponse:
+        return FileResponse(static_path / "404.html")
+
     async def favicon(_request: Request) -> FileResponse:
         return FileResponse(static_path / "favicon.ico", media_type="image/x-icon")
 
@@ -206,6 +209,7 @@ def create_app(engine: AtlasEngine) -> Starlette:
 
     routes = [
         Route("/", index),
+        Route("/404.html", not_found_page),
         Route("/favicon.ico", favicon),
         Route("/llms.txt", llms_txt),
         Route("/manifest.webmanifest", manifest_webmanifest),

@@ -9,16 +9,20 @@ jobs:
   lint-and-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
       - name: Install dependencies (without heavy geocode extra)
-        run: uv sync --extra dev --extra etl
+        run: uv sync --frozen --extra dev --extra etl
+      - name: Check ecobr-kit vendored web assets
+        run: uv run ecobr-kit sync-web --dest src/atlas_risco/web/static/vendor/ecobr --profile tier1 --check
+      - name: Check versions and MCP Registry parity
+        run: uv run python scripts/check_versions.py
       - name: Lint with ruff
-        run: uv run ruff check src tests
+        run: uv run ruff check src tests scripts && uv run ruff format --check scripts
       - name: Typecheck with mypy
-        run: uv run mypy src tests
+        run: uv run mypy src tests scripts
       - name: Run offline unit & integration suite
         env:
           ATLAS_RISCO_OFFLINE: "1"
