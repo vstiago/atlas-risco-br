@@ -500,7 +500,8 @@ body {
   font-weight: 600;
   background: hsl(4, 78%, 48%);
   color: #fff;
-  padding: 2px 7px;
+  padding: 4px 8px;
+  min-height: 28px;
   border-radius: 4px;
   text-decoration: none;
   display: inline-flex;
@@ -534,6 +535,11 @@ body {
   gap: 6px;
 }
 
+.emergency-actions .emg-pill {
+  padding: 6px 11px;
+  min-height: 36px;
+}
+
 .mobile-legend-toggle {
   display: none;
   pointer-events: auto;
@@ -565,24 +571,41 @@ body {
   }
   .map-overlay-bottom {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: stretch;
+    gap: 8px;
+    z-index: 15;
+  }
+  .rain-sim-card {
+    width: auto;
+    max-width: 100%;
+  }
+  .map-overlay-bottom.legend-open .rain-sim-card {
+    display: none;
   }
   .mobile-legend-toggle {
     display: inline-flex;
     align-items: center;
     align-self: flex-end;
+    min-height: 36px;
   }
   .legend-card {
     display: none;
-    align-self: flex-end;
+    align-self: stretch;
     max-width: 100%;
   }
   .legend-card.is-open {
-    display: block;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 6px;
+    max-height: 36vh;
+    overflow-y: auto;
+  }
+  .legend-row {
+    white-space: normal;
   }
 }
 
-/* WBS 10.2: National overview pill & 5,570-municipality autocomplete dropdown */
+/* WBS 10.2: National overview pill & 5,573-municipality autocomplete dropdown */
 .city-pill.brazil-pill {
   background: hsl(215, 28%, 22%);
   color: hsl(210, 40%, 96%);

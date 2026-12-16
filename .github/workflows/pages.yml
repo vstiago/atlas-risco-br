@@ -45,9 +45,9 @@ jobs:
       - name: Export static MapLibre web bundle with live rain/alerts
         run: |
           if [ -f data/web_national/atlas_risco_br.pmtiles ]; then
-            uv run risco export-web --out-dir site --web-pack-dir data/web_national --refresh-live
+            uv run --frozen --no-dev risco export-web --out-dir site --web-pack-dir data/web_national --refresh-live
           else
-            uv run risco export-web --out-dir site --refresh-live
+            uv run --frozen --no-dev risco export-web --out-dir site --refresh-live
           fi
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

@@ -138,6 +138,14 @@ def test_starlette_web_api_and_static_export(engine: AtlasEngine, tmp_path: Path
 
 def test_eco_wbs_1_4_wave1_regressions() -> None:
     from importlib import resources
+    from typing import get_args, get_type_hints
+
+    from atlas_risco.constants import DynamicActivationState, HazardCategory, RiskTier
+    from atlas_risco.models import (
+        ActiveAlertItem,
+        CriticalFacilityExposureItem,
+        ResolvedLocation,
+    )
 
     static_dir = Path(str(resources.files("atlas_risco").joinpath("web").joinpath("static")))
     index_html = (static_dir / "index.html").read_text(encoding="utf-8")
@@ -161,9 +169,31 @@ def test_eco_wbs_1_4_wave1_regressions() -> None:
         "DYNAMIC_STATE_LABELS",
         "FACILITY_LABELS",
         "SEVERITY_LABELS",
+        "AGENCY_LABELS",
     ):
         assert dict_name in app_js
 
+    resolved_hints = get_type_hints(ResolvedLocation)
+    alert_hints = get_type_hints(ActiveAlertItem)
+    facility_hints = get_type_hints(CriticalFacilityExposureItem)
+    expected_enum_keys = (
+        set(get_args(resolved_hints["precision"]))
+        | set(get_args(RiskTier))
+        | set(get_args(HazardCategory))
+        | set(get_args(DynamicActivationState))
+        | set(get_args(facility_hints["facility_type"]))
+        | set(get_args(alert_hints["severity"]))
+        | set(get_args(alert_hints["agency"]))
+    )
+    for key in sorted(expected_enum_keys):
+        assert f"{key}:" in app_js, f"Missing PT-BR label mapping for enum key: {key}"
+
     assert "5.570" not in app_js
+    assert "0 estados" not in app_js
+    assert "${ufCount} estados" not in app_js
+    assert "cidades piloto" in app_js
     assert "emergency-banner" in app_js
     assert 'href="tel:199"' in app_js
+    assert "display: grid;" in styles_css
+    assert ">Agora</span>" in index_html
+    assert 'simVal.textContent = "Agora"' in app_js

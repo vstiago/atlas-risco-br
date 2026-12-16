@@ -46,9 +46,15 @@ const SEVERITY_LABELS = {
   extreme: "Extremo",
 };
 
+const AGENCY_LABELS = {
+  INMET: "INMET",
+  CEMADEN: "CEMADEN",
+  INPE_QUEIMADAS: "INPE Queimadas",
+};
+
 function labelFrom(map, key, fallback = "") {
   if (!key) return fallback;
-  return map[key] || fallback || String(key);
+  return Object.hasOwn(map, key) ? map[key] : fallback || String(key);
 }
 
 const PLUVIAL_HAZARDS = new Set(["flood", "flash_flood", "landslide", "debris_flow"]);
@@ -83,6 +89,7 @@ const state = {
   nationalLive: null,
   simRainMm: null,
   selectedPointReport: null,
+  lastEmergencyKey: null,
   map: null,
   mapReady: false,
   fallbackApplied: false,
@@ -130,7 +137,10 @@ function classifyDynamicState(hazardCategory, liveBundle, simRainMm) {
     }
     if (al.agency === "INMET" && (al.severity === "high" || al.severity === "extreme")) {
       if (!NON_PLUVIAL_HAZARDS.has(hazardCategory)) {
-        return { state: "official_alert_active", reason: `Aviso INMET (${al.severity}): ${al.headline}` };
+        return {
+          state: "official_alert_active",
+          reason: `Aviso INMET (${labelFrom(SEVERITY_LABELS, al.severity)}): ${al.headline}`,
+        };
       }
     }
   }
@@ -376,9 +386,15 @@ function renderInspector() {
   let html = "";
 
   const pointHighRisk = Boolean(state.selectedPointReport?.in_mapped_high_risk_area);
-  if (alerts.length > 0 || pointHighRisk) {
+  const emergencyKey =
+    alerts.length > 0 || pointHighRisk
+      ? `${state.currentCodeMuni}:${alerts.length}:${pointHighRisk}`
+      : null;
+  const shouldAnnounce = Boolean(emergencyKey) && emergencyKey !== state.lastEmergencyKey;
+  state.lastEmergencyKey = emergencyKey;
+  if (emergencyKey) {
     html += `
-      <section class="emergency-banner" role="alert">
+      <section class="emergency-banner" ${shouldAnnounce ? 'role="alert"' : 'aria-label="Aviso de emergência"'}>
         <strong class="emergency-banner-title">
           ${alerts.length > 0 ? "Alerta oficial ativo nesta região." : "Local em área mapeada de risco alto/muito alto."}
           Em perigo imediato, saia do local e acione:
@@ -470,7 +486,7 @@ function renderInspector() {
         alerts.length
           ? `<ul class="item-list" style="margin-top:8px;">${alerts
               .map(
-                (a) => `<li class="item-row"><strong>[${escapeHtml(a.agency)} · ${escapeHtml(labelFrom(SEVERITY_LABELS, a.severity))}]</strong> ${escapeHtml(a.headline)}</li>`
+                (a) => `<li class="item-row"><strong>[${escapeHtml(labelFrom(AGENCY_LABELS, a.agency))} · ${escapeHtml(labelFrom(SEVERITY_LABELS, a.severity))}]</strong> ${escapeHtml(a.headline)}</li>`
               )
               .join("")}</ul>`
           : `<p class="caveat-box">Pluviômetros CEMADEN: ${rain?.cemaden_station_count ?? 0} | Focos INPE 24h: ${live?.inpe_fire_hotspots_24h ?? 0}${rain?.cemaden_is_stale ? " · AVISO: feed CEMADEN desatualizado (>6h)" : ""}</p>`
@@ -513,7 +529,7 @@ function renderInspector() {
                 .map(
                   (f) => `<li class="item-row clickable" data-fly-lon="${f.lon}" data-fly-lat="${f.lat}">
                     <strong>[${escapeHtml(labelFrom(FACILITY_LABELS, f.facility_type))}]</strong> ${escapeHtml(f.name)}
-                    <span class="status-badge danger">${escapeHtml(labelFrom(RISK_TIER_LABELS, f.highest_risk_tier))}</span>
+                    ${f.highest_risk_tier ? `<span class="status-badge danger">${escapeHtml(labelFrom(RISK_TIER_LABELS, f.highest_risk_tier))}</span>` : ""}
                   </li>`
                 )
                 .join("")}
@@ -1439,8 +1455,10 @@ async function loadNationalLive() {
 async function bootstrap() {
   state.bootstrap = await detectBootstrap();
   const ufCount = state.bootstrap.installed_uf_count ?? 0;
+  const pilotCount = state.bootstrap.cities?.length ?? 6;
+  const coverageText = ufCount > 0 ? `${ufCount} UFs` : `${pilotCount} cidades piloto`;
   document.getElementById("snapshot-label").textContent =
-    `Mapa de risco climático · ${ufCount} estados · dados ${state.bootstrap.snapshot_tag}`;
+    `Mapa de risco climático · ${coverageText} · dados ${state.bootstrap.snapshot_tag}`;
 
   initMap();
   setupAutocomplete();
@@ -1452,6 +1470,7 @@ async function bootstrap() {
     mobileLegendToggle.addEventListener("click", () => {
       const isOpen = legendCard.classList.toggle("is-open");
       mobileLegendToggle.setAttribute("aria-expanded", String(isOpen));
+      legendCard.closest(".map-overlay-bottom")?.classList.toggle("legend-open", isOpen);
     });
   }
 
@@ -1470,7 +1489,7 @@ async function bootstrap() {
     const val = Number(slider.value);
     if (val <= 0) {
       state.simRainMm = null;
-      simVal.textContent = "Live";
+      simVal.textContent = "Agora";
       simBadge.textContent = "TEMPO REAL";
       simBadge.classList.remove("sim-active");
       resetBtn.hidden = true;
