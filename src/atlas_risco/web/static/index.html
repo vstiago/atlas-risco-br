@@ -10,7 +10,8 @@
   />
   <title>Atlas Risco BR — Mapa de Chuvas, Enchentes e Deslizamentos</title>
   <meta name="description" content="Mapa gratuito e privado de riscos de alagamento, deslizamento, barragens e alertas de chuva nos 5.573 municípios do Brasil, com dados do CEMADEN, INMET, IBGE e Defesa Civil." />
-  <meta name="theme-color" content="#156599" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#156599" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1620" />
   <link rel="canonical" href="https://vstiago.github.io/atlas-risco-br/" />
   <link rel="alternate" type="text/plain" href="/static/llms.txt" title="LLMs Guide" />
   <link rel="sitemap" type="application/xml" title="Sitemap" href="./sitemap.xml" />
@@ -63,9 +64,10 @@
   <link href="/static/styles.css" rel="stylesheet" />
 </head>
 <body>
+  <a class="skip-link" href="#map">Ir para o conteúdo principal</a>
   <header class="topbar" role="banner">
     <div class="brand">
-      <div class="brand-mark" aria-hidden="true">AR</div>
+      <img class="brand-mark" src="/static/icons/icon.svg" alt="" width="38" height="38" />
       <div>
         <h1 class="brand-title">Atlas Risco BR</h1>
         <p class="brand-sub" id="snapshot-label">Mapa de chuvas, enchentes e deslizamentos no Brasil</p>
@@ -76,11 +78,11 @@
       <details class="eco-switcher" id="eco-switcher">
         <summary class="eco-switcher-btn" aria-expanded="false" aria-label="Navegar entre portais do Ecossistema BR">Ecossistema BR ▾</summary>
         <nav class="eco-switcher-menu" aria-label="Portais do Ecossistema BR">
-          <a class="eco-switcher-link" href="https://vstiago.github.io/">Início (Hub)</a>
-          <a class="eco-switcher-link" href="https://vstiago.github.io/direitos-br/">Direitos &amp; INSS</a>
-          <a class="eco-switcher-link" href="https://vstiago.github.io/mei-br/">MEI &amp; Negócios</a>
-          <a class="eco-switcher-link" href="https://vstiago.github.io/estudante-br/">Estudantes</a>
-          <a class="eco-switcher-link" href="https://vstiago.github.io/atlas-risco-br/" aria-current="page">Mapa de Risco</a>
+          <a class="eco-switcher-link" href="https://vstiago.github.io/">Início</a>
+          <a class="eco-switcher-link" href="https://vstiago.github.io/direitos-br/">Direitos</a>
+          <a class="eco-switcher-link" href="https://vstiago.github.io/mei-br/">MEI &amp; ME</a>
+          <a class="eco-switcher-link" href="https://vstiago.github.io/estudante-br/">Estudante</a>
+          <a class="eco-switcher-link" href="https://vstiago.github.io/atlas-risco-br/" aria-current="page">Atlas Risco</a>
         </nav>
       </details>
 
@@ -106,7 +108,7 @@
 
     <div class="topbar-utils">
       <div class="font-ctrl-group" role="group" aria-label="Tamanho do texto">
-        <button type="button" class="util-btn" id="btn-font-dec" title="Diminuir fonte" aria-label="Diminuir tamanho do texto">A-</button>
+        <button type="button" class="util-btn" id="btn-font-dec" title="Diminuir fonte" aria-label="Diminuir tamanho do texto">A−</button>
         <button type="button" class="util-btn" id="btn-font-reset" title="Fonte padrão" aria-label="Restaurar tamanho padrão do texto">A</button>
         <button type="button" class="util-btn" id="btn-font-inc" title="Aumentar fonte" aria-label="Aumentar tamanho do texto">A+</button>
       </div>

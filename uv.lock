@@ -159,7 +159,7 @@ requires-dist = [
 provides-extras = ["geocode", "etl", "dev"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "ecobr-kit", git = "https://github.com/vstiago/ecobr-kit.git?rev=v0.1.3" }]
+dev = [{ name = "ecobr-kit", git = "https://github.com/vstiago/ecobr-kit.git?rev=v0.1.4" }]
 
 [[package]]
 name = "attrs"
@@ -502,8 +502,8 @@ wheels = [
 
 [[package]]
 name = "ecobr-kit"
-version = "0.1.3"
-source = { git = "https://github.com/vstiago/ecobr-kit.git?rev=v0.1.3#9a1fbcf3d8fa158683399466c770bcb61dfc9663" }
+version = "0.1.4"
+source = { git = "https://github.com/vstiago/ecobr-kit.git?rev=v0.1.4#8a566925617a2da89c91872cfe81aa40775202c0" }
 
 [[package]]
 name = "enderecobr"
