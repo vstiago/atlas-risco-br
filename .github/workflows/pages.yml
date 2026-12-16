@@ -44,20 +44,24 @@ jobs:
           fi
       - name: Download and verify SHA-256 pinned GIS runtime assets (MapLibre GL + PMTiles)
         run: |
+          set -euo pipefail
           mkdir -p vendor_gis
           fetch_verified() {
             local dest="$1" expected="$2"
             shift 2
-            local url actual=""
+            local url actual="" tmp="${dest}.tmp"
             for url in "$@"; do
-              if curl -fsSL --retry 3 --retry-delay 2 -o "$dest" "$url"; then
-                actual=$(sha256sum "$dest" | awk '{print $1}')
+              rm -f "$tmp"
+              if curl -fsSL --proto '=https' --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 2 -o "$tmp" "$url"; then
+                actual=$(sha256sum "$tmp" | awk '{print $1}')
                 if [ "$actual" = "$expected" ]; then
+                  mv -f "$tmp" "$dest"
                   echo "OK SHA-256 $dest ($actual) from $url"
                   return 0
                 fi
                 echo "WARN SHA-256 mismatch from $url: got $actual expected $expected" >&2
               fi
+              rm -f "$tmp"
             done
             echo "ERROR failed to download verified asset: $dest" >&2
             return 1
@@ -76,6 +80,7 @@ jobs:
             https://cdn.jsdelivr.net/npm/pmtiles@3.2.0/dist/pmtiles.js
       - name: Export static MapLibre web bundle with live rain/alerts
         run: |
+          set -euo pipefail
           if [ -f data/web_national/atlas_risco_br.pmtiles ]; then
             uv run --frozen --no-dev risco export-web --out-dir site --web-pack-dir data/web_national --vendor-gis-dir vendor_gis --refresh-live
           else

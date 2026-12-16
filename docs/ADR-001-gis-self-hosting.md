@@ -20,7 +20,8 @@ Adotar **auto-hospedagem exclusiva no estágio de build do GitHub Pages** (`page
 ## Exceções Explícitas Documentadas
 
 - **`@duckdb/duckdb-wasm@1.29.0` (CDN `https://cdn.jsdelivr.net`):** Os binários `.wasm` + workers totalizam ~35–40 MiB e não podem ser distribuídos via PyPI nem embutidos no pacote sem violar os limites de empacotamento; portanto permanecem explicitamente permitidos na CSP (`script-src` com `'wasm-unsafe-eval'` e `connect-src`) apenas para consultas GeoParquet client-side.
-- **Tiles cartográficos (`tiles.openfreemap.org`, `tile.openstreetmap.org`) e dados meteorológicos públicos (INMET/CEMADEN/INPE/Open-Meteo):** Permanecem na CSP apenas para renderização de mapa base e atualização ao vivo por centroide IBGE.
+- **Tiles cartográficos (`tiles.openfreemap.org`, `tile.openstreetmap.org`):** Permanecem na CSP apenas para fontes, sprites e tiles vetoriais/raster do mapa base no navegador.
+- **Dados meteorológicos públicos (INMET, CEMADEN, INPE, Open-Meteo):** **Não** integram a CSP do navegador no GitHub Pages — são pré-coletados em build time pelo workflow agendado a cada 3 horas (`--refresh-live`, usando apenas centroides IBGE municipais) e servidos estaticamente via `'self'` (`data/live_national.json` e `data/live_<cm>.json`).
 
 ## Consequências e Procedimento de Atualização
 

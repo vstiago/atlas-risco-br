@@ -42,23 +42,28 @@ def _stage_vendored_gis(
 ) -> list[str]:
     if not vendor_gis_dir.is_dir():
         raise FileNotFoundError(f"Diretório de assets GIS não encontrado: {vendor_gis_dir}")
-    gis_out = out_dir / "vendor" / "gis"
-    gis_out.mkdir(parents=True, exist_ok=True)
-    staged: list[str] = []
-    for fname, (_cdn_url, expected_sha) in sorted(VENDORED_GIS_FILES.items()):
+    required_entries = sorted(VENDORED_GIS_FILES.items())
+    for fname, _info in required_entries:
         src_fp = vendor_gis_dir / fname
         if not src_fp.is_file():
             raise FileNotFoundError(f"Asset GIS obrigatório ausente em {vendor_gis_dir}: {fname}")
-        data = src_fp.read_bytes()
+
+    payloads: list[tuple[str, bytes]] = []
+    for fname, (_cdn_url, expected_sha) in required_entries:
+        data = (vendor_gis_dir / fname).read_bytes()
         if verify_hashes:
             actual_sha = hashlib.sha256(data).hexdigest()
             if actual_sha != expected_sha:
                 raise ValueError(
                     f"SHA-256 inválido para {fname}: obtido {actual_sha}, esperado {expected_sha}."
                 )
+        payloads.append((fname, data))
+
+    gis_out = out_dir / "vendor" / "gis"
+    gis_out.mkdir(parents=True, exist_ok=True)
+    for fname, data in payloads:
         (gis_out / fname).write_bytes(data)
-        staged.append(fname)
-    return staged
+    return [fname for fname, _ in payloads]
 
 
 def _rewrite_index_for_vendored_gis(html: str) -> str:
