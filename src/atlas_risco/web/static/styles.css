@@ -157,6 +157,7 @@ body {
   font-weight: 700;
   letter-spacing: -0.015em;
   line-height: 1.1;
+  white-space: nowrap;
 }
 
 .brand-sub {
@@ -192,6 +193,7 @@ body {
   font-weight: 600;
   cursor: pointer;
   user-select: none;
+  white-space: nowrap;
 }
 
 .eco-switcher-btn::-webkit-details-marker {
@@ -870,6 +872,10 @@ body {
   padding-left: 1.15rem;
 }
 
+.about-modal a {
+  color: var(--accent);
+}
+
 .emg-tag {
   font-family: var(--mono);
   background: hsl(215, 25%, 24%);
@@ -893,6 +899,9 @@ body {
     flex: 1 1 170px;
     min-width: 150px;
     max-width: 240px;
+  }
+  .search-input-wrap {
+    min-width: 0;
   }
 }
 
@@ -941,6 +950,12 @@ body {
   }
   .rain-sim-toggle {
     display: none;
+  }
+  #rain-sim-body[hidden] {
+    display: block;
+  }
+  .rain-sim-card.is-collapsed .rain-sim-header {
+    margin-bottom: 6px;
   }
   .rain-sim-card {
     display: none;
@@ -1055,6 +1070,15 @@ body {
   color: var(--ink-muted);
 }
 
+:root[data-theme="dark"] .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  background: rgba(22, 32, 45, 0.94);
+}
+
+:root[data-theme="dark"] .maplibregl-ctrl-attrib-button {
+  background-color: var(--surface);
+  filter: invert(0.92);
+}
+
 :root[data-theme="dark"] .maplibregl-ctrl-attrib a {
   color: var(--accent);
 }
@@ -1088,6 +1112,15 @@ body {
     color: var(--ink-muted);
   }
 
+  :root:not([data-theme="light"]) .maplibregl-ctrl-attrib.maplibregl-compact-show {
+    background: rgba(22, 32, 45, 0.94);
+  }
+
+  :root:not([data-theme="light"]) .maplibregl-ctrl-attrib-button {
+    background-color: var(--surface);
+    filter: invert(0.92);
+  }
+
   :root:not([data-theme="light"]) .maplibregl-ctrl-attrib a {
     color: var(--accent);
   }
@@ -1096,7 +1129,8 @@ body {
 @media print {
   :root,
   :root[data-theme="dark"],
-  :root[data-theme="light"] {
+  :root[data-theme="light"],
+  :root:not([data-theme="light"]) {
     color-scheme: light;
     --bg: #ffffff;
     --surface: #ffffff;

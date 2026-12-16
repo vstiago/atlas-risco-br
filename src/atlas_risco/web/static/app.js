@@ -87,6 +87,7 @@ const state = {
   pendingCityLabel: null,
   cityBundle: null,
   liveBundle: null,
+  liveLoading: false,
   nationalLive: null,
   simRainMm: null,
   selectedPointReport: null,
@@ -512,38 +513,39 @@ function renderInspector() {
 
   const pointHighRisk = Boolean(state.selectedPointReport?.in_mapped_high_risk_area);
   const pointAnyHit = (state.selectedPointReport?.structural_hazards || []).length > 0;
-  const liveUnavailable = !live && !simActive;
-  const liveStale = Boolean(rain?.cemaden_is_stale) && !simActive;
-  const semLevel =
-    alerts.length > 0 || pointHighRisk
-      ? "danger"
-      : rainWatch || pointAnyHit || liveUnavailable || liveStale
-      ? "warn"
-      : "ok";
-  const semTitle =
-    semLevel === "danger"
-      ? "Atenção Redobrada"
-      : liveUnavailable
-      ? "Dados ao Vivo Indisponíveis"
-      : liveStale && !rainWatch && !pointAnyHit
-      ? "Feed em Atualização"
-      : semLevel === "warn"
-      ? "Monitoramento Preventivo"
-      : "Sem Alerta Ativo";
-  const semBadge =
-    alerts.length > 0
-      ? `${alerts.length} alerta(s)`
-      : pointHighRisk
-      ? "Área mapeada"
-      : rainWatch
-      ? "Limiar de chuva"
-      : pointAnyHit
-      ? "Ponto próximo"
-      : liveUnavailable
-      ? "Offline"
-      : liveStale
-      ? "Feed >6h"
-      : "Estável";
+  const liveOffline = Boolean(live?.offline_mode);
+  const livePending = Boolean(state.liveLoading) && !simActive;
+  const liveUnavailable = (!live || liveOffline) && !simActive && !livePending;
+  const liveStale = Boolean(rain?.cemaden_is_stale) && !simActive && !livePending && !liveUnavailable;
+
+  let semLevel = "ok";
+  let semTitle = "Sem Alerta Ativo";
+  let semBadge = "Estável";
+  if (alerts.length > 0 || pointHighRisk) {
+    semLevel = "danger";
+    semTitle = "Atenção Redobrada";
+    semBadge = alerts.length > 0 ? `${alerts.length} alerta(s)` : "Área mapeada";
+  } else if (rainWatch) {
+    semLevel = "warn";
+    semTitle = "Monitoramento Preventivo";
+    semBadge = "Limiar de chuva";
+  } else if (pointAnyHit) {
+    semLevel = "warn";
+    semTitle = "Monitoramento Preventivo";
+    semBadge = "Ponto próximo";
+  } else if (livePending) {
+    semLevel = "";
+    semTitle = "Atualizando alertas...";
+    semBadge = "Carregando";
+  } else if (liveUnavailable) {
+    semLevel = "warn";
+    semTitle = "Dados ao Vivo Indisponíveis";
+    semBadge = "Offline";
+  } else if (liveStale) {
+    semLevel = "warn";
+    semTitle = "Feed em Atualização";
+    semBadge = "Feed >6h";
+  }
 
   html += `
     <div class="risk-semaphore ${semLevel}" id="risk-semaphore">
@@ -880,7 +882,7 @@ function renderSuggestions(items) {
   list.innerHTML = items
     .map(
       (m) => `
-      <li class="search-suggestion-item" role="option" tabindex="0" data-code-muni="${m.code_muni}">
+      <li class="search-suggestion-item" role="option" tabindex="0" data-code-muni="${m.code_muni}" data-city-label="${escapeHtml(m.name_muni)}/${escapeHtml(m.uf)}">
         <span><strong>${escapeHtml(m.name_muni)}/${escapeHtml(m.uf)}</strong></span>
         <span class="suggest-meta">${m.is_pilot ? "Piloto" : m.has_uf_pack ? "UF Mapeada" : "Nacional"} · ${m.code_muni}</span>
       </li>`
@@ -890,10 +892,11 @@ function renderSuggestions(items) {
   list.querySelectorAll(".search-suggestion-item").forEach((el) => {
     const pick = () => {
       const cm = Number(el.getAttribute("data-code-muni"));
+      const hint = el.getAttribute("data-city-label");
       clearSuggestions();
       const input = document.getElementById("search-input");
       if (input) input.blur();
-      selectCity(cm);
+      selectCity(cm, hint);
     };
     el.addEventListener("click", pick);
     el.addEventListener("keydown", (ev) => {
@@ -934,6 +937,7 @@ function selectBrazilOverview() {
   state.currentCodeMuni = null;
   state.cityBundle = null;
   state.liveBundle = null;
+  state.liveLoading = false;
   state.pendingCityLabel = null;
   state.selectedPointReport = null;
   clearSuggestions();
@@ -1003,6 +1007,7 @@ async function selectCity(codeMuni, labelHint = null) {
   state.currentCodeMuni = targetMuni;
   state.cityBundle = null;
   state.liveBundle = null;
+  state.liveLoading = true;
   state.pendingCityLabel = labelHint;
   state.selectedPointReport = null;
   clearSuggestions();
@@ -1045,6 +1050,7 @@ async function selectCity(codeMuni, labelHint = null) {
     cityBundle = await cityPromise;
   } catch (err) {
     if (reqId === state.selectReqId) {
+      state.liveLoading = false;
       showInspectorMessage(
         `Falha ao carregar município ${targetMuni}: ${escapeHtml(err?.message || String(err))}`
       );
@@ -1072,12 +1078,21 @@ async function selectCity(codeMuni, labelHint = null) {
   }
   renderInspector();
 
-  const liveBundle = (await livePromise) || synthesizeCityLiveFromNational(targetMuni);
-  if (reqId !== state.selectReqId || !liveBundle) return;
-  state.liveBundle = liveBundle;
-  if (state.mapReady && state.map) {
-    updateMapSources();
-    syncLayerVisibility();
+  let liveBundle = null;
+  try {
+    liveBundle = (await livePromise) || synthesizeCityLiveFromNational(targetMuni);
+  } finally {
+    if (reqId === state.selectReqId) {
+      state.liveLoading = false;
+    }
+  }
+  if (reqId !== state.selectReqId) return;
+  if (liveBundle) {
+    state.liveBundle = liveBundle;
+    if (state.mapReady && state.map) {
+      updateMapSources();
+      syncLayerVisibility();
+    }
   }
   renderInspector();
 }
@@ -1201,7 +1216,10 @@ async function handleQueryPoint(lon, lat, cepStr = null) {
       );
       const rm = report.resolved_location?.code_muni;
       if (rm && Number(rm) !== Number(state.currentCodeMuni)) {
-        await selectCity(rm);
+        const hint = report.resolved_location?.name_muni
+          ? `${report.resolved_location.name_muni}/${report.resolved_location.uf}`
+          : null;
+        await selectCity(rm, hint);
       }
       if (state.searchMarker) state.searchMarker.remove();
       state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" })
@@ -1259,7 +1277,8 @@ async function handleSearchSubmit(ev) {
         const hit = await window.AtlasDuckDB.resolveCep(cepDigits);
         if (hit) {
           if (Number(hit.code_muni) !== Number(state.currentCodeMuni)) {
-            await selectCity(hit.code_muni);
+            const hint = hit.name_muni ? `${hit.name_muni}/${hit.uf}` : null;
+            await selectCity(hit.code_muni, hint);
           }
           const report = await window.AtlasDuckDB.inspectPoint(
             hit.lon,
@@ -1289,7 +1308,8 @@ async function handleSearchSubmit(ev) {
 
   const hits = await fetchMunicipalities(q);
   if (hits.length > 0) {
-    await selectCity(hits[0].code_muni);
+    const hint = hits[0].name_muni ? `${hits[0].name_muni}/${hits[0].uf}` : null;
+    await selectCity(hits[0].code_muni, hint);
     return;
   }
 
@@ -1565,9 +1585,12 @@ function initMap() {
   map.addControl(new maplibregl.NavigationControl(), "top-right");
 
   map.on("error", (e) => {
+    const errText = `${e?.error?.url || ""} ${e?.error?.message || ""}`;
     if (
       !state.fallbackApplied &&
-      (e?.error?.message?.includes("openfreemap") || e?.sourceId === "openmaptiles")
+      (errText.includes("openfreemap") ||
+        e?.sourceId === "openmaptiles" ||
+        (!e?.sourceId && Boolean(state.currentMapStyleUrl?.includes("openfreemap")) && !state.mapReady))
     ) {
       state.fallbackApplied = true;
       map.setStyle(FALLBACK_RASTER_STYLE);
@@ -1731,6 +1754,14 @@ function setupUiChrome() {
         other.panel.classList.toggle("is-open", open);
         other.btn.setAttribute("aria-expanded", String(open));
       });
+      if (pair.panel === rainSimPanel && willOpen) {
+        if (rainSimBody) rainSimBody.hidden = false;
+        rainSimPanel.classList.remove("is-collapsed");
+        if (rainSimToggle) {
+          rainSimToggle.setAttribute("aria-expanded", "true");
+          rainSimToggle.textContent = "Ocultar";
+        }
+      }
       const legendPanel = document.getElementById("legend-card");
       legendPanel?.closest(".map-overlay-bottom")?.classList.toggle(
         "legend-open",
