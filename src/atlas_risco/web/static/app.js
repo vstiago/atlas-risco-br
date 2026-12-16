@@ -1,5 +1,62 @@
 /* Dual-mode MapLibre GL JS client for Atlas Risco BR (live /api/* OR static ./data/*) */
 
+const PRECISION_LABELS = {
+  exact_coordinates: "Local selecionado no mapa",
+  cnefe_house_number: "Endereço aproximado (CNEFE)",
+  cnefe_street: "Rua aproximada (CNEFE)",
+  cep_centroid: "Região do CEP",
+  general_municipality_cep: "Sede do município (CEP geral)",
+  municipality_seat: "Sede do município",
+};
+
+const RISK_TIER_LABELS = {
+  R4_very_high: "Risco Muito Alto (R4)",
+  R3_high: "Risco Alto (R3)",
+  zas_self_rescue: "Zona de Barragem — ZAS",
+  zss_secondary: "Zona Secundária de Barragem — ZSS",
+  susceptible_high: "Alta Suscetibilidade",
+  river_corridor: "Corredor Fluvial",
+};
+
+const HAZARD_LABELS = {
+  landslide: "Deslizamento de terra",
+  flood: "Inundação / Alagamento",
+  flash_flood: "Enxurrada",
+  debris_flow: "Corrida de massa",
+  dam_breach_zas: "Mancha de barragem (ZAS/ZSS)",
+  erosion_subsidence: "Afundamento de solo / Erosão",
+};
+
+const DYNAMIC_STATE_LABELS = {
+  official_alert_active: "ALERTA OFICIAL ATIVO",
+  pluviometric_watch: "Atenção: chuva forte",
+  baseline_structural: "Área mapeada (sem alerta agora)",
+};
+
+const FACILITY_LABELS = {
+  school: "Escola",
+  hospital_upa: "Hospital / UPA",
+  ubs_health_clinic: "Posto de Saúde (UBS)",
+};
+
+const SEVERITY_LABELS = {
+  moderate: "Moderado",
+  high: "Alto",
+  very_high: "Muito Alto",
+  extreme: "Extremo",
+};
+
+const AGENCY_LABELS = {
+  INMET: "INMET",
+  CEMADEN: "CEMADEN",
+  INPE_QUEIMADAS: "INPE Queimadas",
+};
+
+function labelFrom(map, key, fallback = "") {
+  if (!key) return fallback;
+  return Object.hasOwn(map, key) ? map[key] : fallback || String(key);
+}
+
 const PLUVIAL_HAZARDS = new Set(["flood", "flash_flood", "landslide", "debris_flow"]);
 const NON_PLUVIAL_HAZARDS = new Set(["dam_breach_zas", "erosion_subsidence"]);
 const RAIN_THRESHOLDS = {
@@ -32,6 +89,7 @@ const state = {
   nationalLive: null,
   simRainMm: null,
   selectedPointReport: null,
+  lastEmergencyKey: null,
   map: null,
   mapReady: false,
   fallbackApplied: false,
@@ -79,7 +137,10 @@ function classifyDynamicState(hazardCategory, liveBundle, simRainMm) {
     }
     if (al.agency === "INMET" && (al.severity === "high" || al.severity === "extreme")) {
       if (!NON_PLUVIAL_HAZARDS.has(hazardCategory)) {
-        return { state: "official_alert_active", reason: `Aviso INMET (${al.severity}): ${al.headline}` };
+        return {
+          state: "official_alert_active",
+          reason: `Aviso INMET (${labelFrom(SEVERITY_LABELS, al.severity)}): ${al.headline}`,
+        };
       }
     }
   }
@@ -273,7 +334,7 @@ function renderInspector() {
   if (!state.cityBundle) {
     if (!state.isNationalView) return;
     const ufCount = state.bootstrap?.installed_uf_count ?? 27;
-    const muniCount = state.bootstrap?.total_municipalities ?? 5570;
+    const muniCount = state.bootstrap?.total_municipalities ?? 5573;
     const nl = state.nationalLive?.summary;
     el.innerHTML = `
       <section class="panel-section">
@@ -283,12 +344,12 @@ function renderInspector() {
         </div>
         <div class="stat-grid">
           <div class="stat-cell">
-            <span class="stat-label">Pirâmide Vetorial</span>
-            <span class="stat-value">${state.bootstrap?.has_pmtiles ? "PMTiles v3" : "GeoJSON Piloto"}</span>
+            <span class="stat-label">Municípios com alerta agora</span>
+            <span class="stat-value">${nl ? fmtNum(nl.municipalities_with_alerts_count || 0) : "—"}</span>
           </div>
           <div class="stat-cell">
-            <span class="stat-label">Motor Browser Zero-PII</span>
-            <span class="stat-value">${state.bootstrap?.has_duckdb_wasm ? "DuckDB-Wasm" : "API Local"}</span>
+            <span class="stat-label">Estações de chuva monitoradas</span>
+            <span class="stat-value">${nl ? fmtNum(nl.reporting_gauges_count || 0) : "—"}</span>
           </div>
           <div class="stat-cell">
             <span class="stat-label">Alertas Nacionais (CEMADEN/INMET)</span>
@@ -300,7 +361,7 @@ function renderInspector() {
           </div>
         </div>
         <p class="caveat-box" style="margin-top:8px;">
-          Use a busca no topo para qualquer um dos 5.570 municípios, digite um CEP (8 dígitos) ou clique em um município no mapa para carregar polígonos R3/R4/BATER, Censo 2022, projeções AdaptaBrasil 2030/2050 e portarias DOU.
+          Digite o nome da sua cidade ou CEP na busca acima (ou clique no mapa) para consultar áreas de enchente e deslizamento em todos os ${fmtNum(muniCount)} municípios do Brasil.
         </p>
       </section>
     `;
@@ -324,16 +385,40 @@ function renderInspector() {
 
   let html = "";
 
+  const pointHighRisk = Boolean(state.selectedPointReport?.in_mapped_high_risk_area);
+  const emergencyKey =
+    alerts.length > 0 || pointHighRisk
+      ? `${state.currentCodeMuni}:${alerts.length}:${pointHighRisk}`
+      : null;
+  const shouldAnnounce = Boolean(emergencyKey) && emergencyKey !== state.lastEmergencyKey;
+  state.lastEmergencyKey = emergencyKey;
+  if (emergencyKey) {
+    html += `
+      <section class="emergency-banner" ${shouldAnnounce ? 'role="alert"' : 'aria-label="Aviso de emergência"'}>
+        <strong class="emergency-banner-title">
+          ${alerts.length > 0 ? "Alerta oficial ativo nesta região." : "Local em área mapeada de risco alto/muito alto."}
+          Em perigo imediato, saia do local e acione:
+        </strong>
+        <div class="emergency-actions">
+          <a class="emg-pill" href="tel:199">Defesa Civil 199</a>
+          <a class="emg-pill" href="tel:193">Bombeiros 193</a>
+          <a class="emg-pill" href="tel:192">SAMU 192</a>
+        </div>
+      </section>
+    `;
+  }
+
   // 1. Selected Point / CEP card if present
   if (state.selectedPointReport) {
     const rep = state.selectedPointReport;
     const hits = rep.structural_hazards || [];
-    const inside = hits.filter((h) => h.match_relation === "inside_polygon");
     const cls = rep.in_mapped_high_risk_area ? "panel-section highlight-danger" : hits.length ? "panel-section highlight-warn" : "panel-section";
+    const precisionText = labelFrom(PRECISION_LABELS, rep.resolved_location.precision, "Local consultado");
+    const highestRiskText = labelFrom(RISK_TIER_LABELS, rep.highest_structural_risk, "Alto Risco");
     html += `
       <section class="${cls}" id="point-report-card">
         <div class="section-title">
-          <span>Consulta Local (${escapeHtml(rep.resolved_location.precision)})</span>
+          <span>Consulta Local (${escapeHtml(precisionText)})</span>
           <button type="button" class="btn-ghost" id="clear-point-btn">Limpar</button>
         </div>
         <p style="margin:0 0 6px;font-size:0.82rem;">
@@ -343,7 +428,7 @@ function renderInspector() {
         <p style="margin:0 0 8px;font-size:0.8rem;">
           Área mapeada de alto risco:
           <span class="status-badge ${rep.in_mapped_high_risk_area ? "danger" : "ok"}">
-            ${rep.in_mapped_high_risk_area ? `SIM (${escapeHtml(rep.highest_structural_risk)})` : "NÃO (fora de polígono R3/R4)"}
+            ${rep.in_mapped_high_risk_area ? `SIM (${escapeHtml(highestRiskText)})` : "NÃO (fora de área mapeada)"}
           </span>
         </p>
         ${
@@ -353,17 +438,17 @@ function renderInspector() {
                 .map(
                   (h) => `
                   <li class="item-row">
-                    <strong>[${escapeHtml(h.risk_tier)}] ${escapeHtml(h.hazard_category)}</strong>
-                    (${h.match_relation === "inside_polygon" ? "dentro do polígono" : `${h.distance_m} m`})<br/>
+                    <strong>${escapeHtml(labelFrom(HAZARD_LABELS, h.hazard_category))} — ${escapeHtml(labelFrom(RISK_TIER_LABELS, h.risk_tier))}</strong>
+                    (${h.match_relation === "inside_polygon" ? "dentro da área mapeada" : `a ${h.distance_m} m`})<br/>
                     ${escapeHtml(h.sector_locality || h.polygon_id)}<br/>
                     <span class="status-badge ${h.dynamic_state === "official_alert_active" ? "danger" : h.dynamic_state === "pluviometric_watch" ? "warn" : ""}">
-                      ${escapeHtml(h.dynamic_state)}
+                      ${escapeHtml(labelFrom(DYNAMIC_STATE_LABELS, h.dynamic_state))}
                     </span>
                     ${h.censo2022_est_pop_exposed ? ` · Censo 2022 est.: ${fmtNum(h.censo2022_est_pop_exposed)} hab.` : ""}
                   </li>`
                 )
                 .join("")}</ul>`
-            : `<p class="caveat-box">Nenhum polígono estrutural encontrado no raio consultado.</p>`
+            : `<p class="caveat-box">Nenhuma área de risco mapeada encontrada no raio consultado.</p>`
         }
         <p class="caveat-box">${escapeHtml(rep.coverage_caveat)}</p>
       </section>
@@ -401,7 +486,7 @@ function renderInspector() {
         alerts.length
           ? `<ul class="item-list" style="margin-top:8px;">${alerts
               .map(
-                (a) => `<li class="item-row"><strong>[${escapeHtml(a.agency)} · ${escapeHtml(a.severity)}]</strong> ${escapeHtml(a.headline)}</li>`
+                (a) => `<li class="item-row"><strong>[${escapeHtml(labelFrom(AGENCY_LABELS, a.agency))} · ${escapeHtml(labelFrom(SEVERITY_LABELS, a.severity))}]</strong> ${escapeHtml(a.headline)}</li>`
               )
               .join("")}</ul>`
           : `<p class="caveat-box">Pluviômetros CEMADEN: ${rain?.cemaden_station_count ?? 0} | Focos INPE 24h: ${live?.inpe_fire_hotspots_24h ?? 0}${rain?.cemaden_is_stale ? " · AVISO: feed CEMADEN desatualizado (>6h)" : ""}</p>`
@@ -416,7 +501,7 @@ function renderInspector() {
     <section class="panel-section">
       <div class="section-title">
         <span>Exposição Censo 2022 &amp; Infraestrutura</span>
-        <span class="status-badge">${fmtNum(prof.hazard_polygon_count)} polígonos</span>
+        <span class="status-badge">${fmtNum(prof.hazard_polygon_count)} áreas mapeadas</span>
       </div>
       <div class="stat-grid">
         <div class="stat-cell">
@@ -443,8 +528,8 @@ function renderInspector() {
                 .slice(0, 8)
                 .map(
                   (f) => `<li class="item-row clickable" data-fly-lon="${f.lon}" data-fly-lat="${f.lat}">
-                    <strong>[${escapeHtml(f.facility_type)}]</strong> ${escapeHtml(f.name)}
-                    <span class="status-badge danger">${escapeHtml(f.highest_risk_tier)}</span>
+                    <strong>[${escapeHtml(labelFrom(FACILITY_LABELS, f.facility_type))}]</strong> ${escapeHtml(f.name)}
+                    ${f.highest_risk_tier ? `<span class="status-badge danger">${escapeHtml(labelFrom(RISK_TIER_LABELS, f.highest_risk_tier))}</span>` : ""}
                   </li>`
                 )
                 .join("")}
@@ -452,7 +537,7 @@ function renderInspector() {
                 .slice(0, 4)
                 .map(
                   (f) => `<li class="item-row clickable" data-fly-lon="${f.lon}" data-fly-lat="${f.lat}">
-                    <strong>[${escapeHtml(f.facility_type)}]</strong> ${escapeHtml(f.name)}
+                    <strong>[${escapeHtml(labelFrom(FACILITY_LABELS, f.facility_type))}]</strong> ${escapeHtml(f.name)}
                     <span class="status-badge warn">${f.distance_to_nearest_r3_r4_m} m</span>
                   </li>`
                 )
@@ -743,7 +828,7 @@ async function selectCity(codeMuni) {
   if (useWasmDirect) {
     const el = document.getElementById("inspector-content");
     if (el) {
-      el.innerHTML = `<section class="panel-section"><p class="muted">Consultando município ${targetMuni} via DuckDB-Wasm (HTTP Range Zero-PII)...</p></section>`;
+      el.innerHTML = `<section class="panel-section"><p class="muted">Carregando mapa e histórico da cidade no seu aparelho...</p></section>`;
     }
   }
 
@@ -1369,21 +1454,25 @@ async function loadNationalLive() {
 
 async function bootstrap() {
   state.bootstrap = await detectBootstrap();
-  const modeParts = [
-    state.bootstrap.snapshot_tag,
-    state.isStaticMode ? "Modo Estático" : "Motor DuckDB Local",
-  ];
-  if (state.bootstrap.has_pmtiles) {
-    modeParts.push(`PMTiles (${state.bootstrap.installed_uf_count ?? 0} UFs)`);
-  }
-  if (state.isStaticMode && state.bootstrap.has_duckdb_wasm) {
-    modeParts.push("DuckDB-Wasm");
-  }
-  document.getElementById("snapshot-label").textContent = modeParts.join(" · ");
+  const ufCount = state.bootstrap.installed_uf_count ?? 0;
+  const pilotCount = state.bootstrap.cities?.length ?? 6;
+  const coverageText = ufCount > 0 ? `${ufCount} UFs` : `${pilotCount} cidades piloto`;
+  document.getElementById("snapshot-label").textContent =
+    `Mapa de risco climático · ${coverageText} · dados ${state.bootstrap.snapshot_tag}`;
 
   initMap();
   setupAutocomplete();
   loadNationalLive();
+
+  const mobileLegendToggle = document.getElementById("mobile-legend-toggle");
+  const legendCard = document.getElementById("legend-card");
+  if (mobileLegendToggle && legendCard) {
+    mobileLegendToggle.addEventListener("click", () => {
+      const isOpen = legendCard.classList.toggle("is-open");
+      mobileLegendToggle.setAttribute("aria-expanded", String(isOpen));
+      legendCard.closest(".map-overlay-bottom")?.classList.toggle("legend-open", isOpen);
+    });
+  }
 
   document.getElementById("search-form").addEventListener("submit", handleSearchSubmit);
 
@@ -1400,7 +1489,7 @@ async function bootstrap() {
     const val = Number(slider.value);
     if (val <= 0) {
       state.simRainMm = null;
-      simVal.textContent = "Live";
+      simVal.textContent = "Agora";
       simBadge.textContent = "TEMPO REAL";
       simBadge.classList.remove("sim-active");
       resetBtn.hidden = true;

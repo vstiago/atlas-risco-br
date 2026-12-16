@@ -134,3 +134,66 @@ def test_starlette_web_api_and_static_export(engine: AtlasEngine, tmp_path: Path
 
     assert (out_dir / "data" / "city_2704302.json").exists()
     assert (out_dir / "data" / "live_3109006.json").exists()
+
+
+def test_eco_wbs_1_4_wave1_regressions() -> None:
+    from importlib import resources
+    from typing import get_args, get_type_hints
+
+    from atlas_risco.constants import DynamicActivationState, HazardCategory, RiskTier
+    from atlas_risco.models import (
+        ActiveAlertItem,
+        CriticalFacilityExposureItem,
+        ResolvedLocation,
+    )
+
+    static_dir = Path(str(resources.files("atlas_risco").joinpath("web").joinpath("static")))
+    index_html = (static_dir / "index.html").read_text(encoding="utf-8")
+    styles_css = (static_dir / "styles.css").read_text(encoding="utf-8")
+    app_js = (static_dir / "app.js").read_text(encoding="utf-8")
+    manifest = json.loads((static_dir / "manifest.webmanifest").read_text(encoding="utf-8"))
+
+    assert "fonts.googleapis.com" not in index_html
+    assert "fonts.gstatic.com" not in index_html
+    assert '"IBM Plex' not in styles_css
+    assert 'href="tel:199"' in index_html
+    assert 'href="tel:193"' in index_html
+    assert 'href="tel:192"' in index_html
+    assert 'id="mobile-legend-toggle"' in index_html
+    assert manifest["id"] == "/atlas-risco-br/"
+
+    for dict_name in (
+        "PRECISION_LABELS",
+        "RISK_TIER_LABELS",
+        "HAZARD_LABELS",
+        "DYNAMIC_STATE_LABELS",
+        "FACILITY_LABELS",
+        "SEVERITY_LABELS",
+        "AGENCY_LABELS",
+    ):
+        assert dict_name in app_js
+
+    resolved_hints = get_type_hints(ResolvedLocation)
+    alert_hints = get_type_hints(ActiveAlertItem)
+    facility_hints = get_type_hints(CriticalFacilityExposureItem)
+    expected_enum_keys = (
+        set(get_args(resolved_hints["precision"]))
+        | set(get_args(RiskTier))
+        | set(get_args(HazardCategory))
+        | set(get_args(DynamicActivationState))
+        | set(get_args(facility_hints["facility_type"]))
+        | set(get_args(alert_hints["severity"]))
+        | set(get_args(alert_hints["agency"]))
+    )
+    for key in sorted(expected_enum_keys):
+        assert f"{key}:" in app_js, f"Missing PT-BR label mapping for enum key: {key}"
+
+    assert "5.570" not in app_js
+    assert "0 estados" not in app_js
+    assert "${ufCount} estados" not in app_js
+    assert "cidades piloto" in app_js
+    assert "emergency-banner" in app_js
+    assert 'href="tel:199"' in app_js
+    assert "display: grid;" in styles_css
+    assert ">Agora</span>" in index_html
+    assert 'simVal.textContent = "Agora"' in app_js
