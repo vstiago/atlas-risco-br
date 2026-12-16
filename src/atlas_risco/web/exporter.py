@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -15,6 +16,61 @@ from atlas_risco.engine import AtlasEngine
 
 SITE_URL = "https://vstiago.github.io/atlas-risco-br/"
 _STATIC_ATTR_RE = re.compile(r'(["\'])/static/')
+_CSP_UNPKG_RE = re.compile(r"\s+https://unpkg\.com(?=[;\s\"'])")
+
+VENDORED_GIS_FILES: dict[str, tuple[str, str]] = {
+    "maplibre-gl.css": (
+        "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css",
+        "576b085fdd9487a65a19215328c1e086c07ce5bf6da09b666b3806d3d008dae9",
+    ),
+    "maplibre-gl.js": (
+        "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js",
+        "be9633c4d870e26fb37f1cfe5c5a77181667114003ea16207ac7850d8da8add1",
+    ),
+    "pmtiles.js": (
+        "https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js",
+        "367c19f8936d1d6c1b1820b0dee053f793fc29277655c3e471f5ed4d37b5f045",
+    ),
+}
+
+
+def _stage_vendored_gis(
+    vendor_gis_dir: Path,
+    out_dir: Path,
+    *,
+    verify_hashes: bool = True,
+) -> list[str]:
+    if not vendor_gis_dir.is_dir():
+        raise FileNotFoundError(f"Diretório de assets GIS não encontrado: {vendor_gis_dir}")
+    gis_out = out_dir / "vendor" / "gis"
+    gis_out.mkdir(parents=True, exist_ok=True)
+    staged: list[str] = []
+    for fname, (_cdn_url, expected_sha) in sorted(VENDORED_GIS_FILES.items()):
+        src_fp = vendor_gis_dir / fname
+        if not src_fp.is_file():
+            raise FileNotFoundError(f"Asset GIS obrigatório ausente em {vendor_gis_dir}: {fname}")
+        data = src_fp.read_bytes()
+        if verify_hashes:
+            actual_sha = hashlib.sha256(data).hexdigest()
+            if actual_sha != expected_sha:
+                raise ValueError(
+                    f"SHA-256 inválido para {fname}: obtido {actual_sha}, esperado {expected_sha}."
+                )
+        (gis_out / fname).write_bytes(data)
+        staged.append(fname)
+    return staged
+
+
+def _rewrite_index_for_vendored_gis(html: str) -> str:
+    rewritten = html
+    for fname, (cdn_url, _sha) in VENDORED_GIS_FILES.items():
+        if cdn_url not in rewritten:
+            raise ValueError(f"Referência esperada ausente em index.html: {cdn_url}")
+        rewritten = rewritten.replace(cdn_url, f"./vendor/gis/{fname}")
+    rewritten = _CSP_UNPKG_RE.sub("", rewritten)
+    if "unpkg.com" in rewritten:
+        raise ValueError("Referência residual a unpkg.com detectada após reescrita de index.html.")
+    return rewritten
 
 
 def build_sitemap_xml(site_url: str = SITE_URL, lastmod: str | None = None) -> str:
@@ -40,6 +96,8 @@ def export_static_site(
     refresh_live: bool = False,
     city_codes: list[int] | None = None,
     web_pack_dir: Path | None = None,
+    vendor_gis_dir: Path | None = None,
+    verify_gis_hashes: bool = True,
 ) -> dict[str, Any]:
     """Export standalone static HTML/CSS/JS + PMTiles/Parquet pack & per-city GeoJSON."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -88,6 +146,18 @@ def export_static_site(
             if sub_out.exists():
                 shutil.rmtree(sub_out)
             shutil.copytree(sub_src, sub_out)
+
+    vendored_gis_files: list[str] = []
+    if vendor_gis_dir is not None:
+        vendored_gis_files = _stage_vendored_gis(
+            vendor_gis_dir, out_dir, verify_hashes=verify_gis_hashes
+        )
+        index_out = out_dir / "index.html"
+        if index_out.is_file():
+            index_out.write_text(
+                _rewrite_index_for_vendored_gis(index_out.read_text(encoding="utf-8")),
+                encoding="utf-8",
+            )
 
     (out_dir / "sitemap.xml").write_text(build_sitemap_xml(), encoding="utf-8")
 
@@ -151,6 +221,7 @@ def export_static_site(
         "cities_exported": exported_cities,
         "web_pack_dir": str(resolved_pack) if resolved_pack is not None else None,
         "copied_pack_files": copied_pack_files,
+        "vendored_gis_files": vendored_gis_files,
         "live_national_summary": national_live.get("summary"),
         "snapshot_tag": engine.snapshot_tag,
     }

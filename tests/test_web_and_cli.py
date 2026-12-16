@@ -732,3 +732,89 @@ console.log(JSON.stringify({ ok: true }));
         )
         assert json.loads(vm_proc.stdout)["ok"] is True
 
+
+def test_eco_wbs_4_3_gis_self_host_export_and_sha256_gate(
+    engine: AtlasEngine,
+    pilot_data_dir: Path,
+    tmp_path: Path,
+    monkeypatch: object,
+) -> None:
+    import hashlib
+
+    import pytest
+
+    import atlas_risco.web.exporter as exporter_mod
+
+    mp = monkeypatch
+    assert isinstance(mp, pytest.MonkeyPatch)
+
+    # 1. Default export preserves unpkg CDN for backwards compatibility & wheel size constraints
+    out_default = tmp_path / "site_default"
+    res_default = export_static_site(engine, out_dir=out_default, refresh_live=False)
+    assert res_default["vendored_gis_files"] == []
+    default_html = (out_default / "index.html").read_text(encoding="utf-8")
+    assert "https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js" in default_html
+
+    # 2. Tampered / mismatched files fail SHA-256 verification in both exporter and CLI
+    gis_dir = tmp_path / "vendor_gis"
+    gis_dir.mkdir(parents=True, exist_ok=True)
+    fixtures = {
+        "maplibre-gl.css": b"/* maplibre-gl mock css */\n.maplibregl-map{}\n",
+        "maplibre-gl.js": b"// maplibre-gl mock js\nwindow.maplibregl = {};\n",
+        "pmtiles.js": b"// pmtiles mock js\nwindow.pmtiles = {};\n",
+    }
+    for fname, content in fixtures.items():
+        (gis_dir / fname).write_bytes(content)
+
+    out_bad = tmp_path / "site_bad"
+    with pytest.raises(ValueError, match="SHA-256 inválido"):
+        export_static_site(engine, out_dir=out_bad, refresh_live=False, vendor_gis_dir=gis_dir)
+
+    runner = CliRunner()
+    cli_fail = runner.invoke(
+        cli_main,
+        [
+            "--data-dir",
+            str(pilot_data_dir),
+            "export-web",
+            "--out-dir",
+            str(tmp_path / "site_cli_bad"),
+            "--vendor-gis-dir",
+            str(gis_dir),
+        ],
+    )
+    assert cli_fail.exit_code != 0
+
+    # 3. Real workflow pages.yml & ADR-001 must pin all 3 real SHA-256 digests + --vendor-gis-dir
+    repo_root = Path(__file__).resolve().parents[1]
+    adr_path = repo_root / "docs" / "ADR-001-gis-self-hosting.md"
+    assert adr_path.is_file()
+    pages_yml = (repo_root / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    assert "--vendor-gis-dir" in pages_yml
+    for _fname, (_url, real_sha) in exporter_mod.VENDORED_GIS_FILES.items():
+        assert real_sha in pages_yml
+
+    # 4. With valid SHA-256 digests, exporter self-hosts GIS files, keeps ecobr assets, and drops unpkg.com
+    patched_manifest = {
+        fname: (cdn_url, hashlib.sha256(fixtures[fname]).hexdigest())
+        for fname, (cdn_url, _sha) in exporter_mod.VENDORED_GIS_FILES.items()
+    }
+    mp.setattr(exporter_mod, "VENDORED_GIS_FILES", patched_manifest)
+
+    out_ok = tmp_path / "site_ok"
+    res_ok = export_static_site(engine, out_dir=out_ok, refresh_live=False, vendor_gis_dir=gis_dir)
+    assert res_ok["vendored_gis_files"] == ["maplibre-gl.css", "maplibre-gl.js", "pmtiles.js"]
+    for fname, content in fixtures.items():
+        staged = out_ok / "vendor" / "gis" / fname
+        assert staged.is_file()
+        assert staged.read_bytes() == content
+    assert (out_ok / "vendor" / "ecobr" / "tokens.css").is_file()
+
+    ok_html = (out_ok / "index.html").read_text(encoding="utf-8")
+    assert "unpkg.com" not in ok_html
+    assert "./vendor/gis/maplibre-gl.css" in ok_html
+    assert "./vendor/gis/maplibre-gl.js" in ok_html
+    assert "./vendor/gis/pmtiles.js" in ok_html
+    assert "https://cdn.jsdelivr.net" in ok_html
+
+

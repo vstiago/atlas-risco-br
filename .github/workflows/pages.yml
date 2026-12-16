@@ -42,13 +42,48 @@ jobs:
               ls -lh data/web_national
             fi
           fi
+      - name: Download and verify SHA-256 pinned GIS runtime assets (MapLibre GL + PMTiles)
+        run: |
+          mkdir -p vendor_gis
+          fetch_verified() {
+            local dest="$1" expected="$2"
+            shift 2
+            local url actual=""
+            for url in "$@"; do
+              if curl -fsSL --retry 3 --retry-delay 2 -o "$dest" "$url"; then
+                actual=$(sha256sum "$dest" | awk '{print $1}')
+                if [ "$actual" = "$expected" ]; then
+                  echo "OK SHA-256 $dest ($actual) from $url"
+                  return 0
+                fi
+                echo "WARN SHA-256 mismatch from $url: got $actual expected $expected" >&2
+              fi
+            done
+            echo "ERROR failed to download verified asset: $dest" >&2
+            return 1
+          }
+          fetch_verified vendor_gis/maplibre-gl.css \
+            576b085fdd9487a65a19215328c1e086c07ce5bf6da09b666b3806d3d008dae9 \
+            https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css \
+            https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css
+          fetch_verified vendor_gis/maplibre-gl.js \
+            be9633c4d870e26fb37f1cfe5c5a77181667114003ea16207ac7850d8da8add1 \
+            https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js \
+            https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js
+          fetch_verified vendor_gis/pmtiles.js \
+            367c19f8936d1d6c1b1820b0dee053f793fc29277655c3e471f5ed4d37b5f045 \
+            https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js \
+            https://cdn.jsdelivr.net/npm/pmtiles@3.2.0/dist/pmtiles.js
       - name: Export static MapLibre web bundle with live rain/alerts
         run: |
           if [ -f data/web_national/atlas_risco_br.pmtiles ]; then
-            uv run --frozen --no-dev risco export-web --out-dir site --web-pack-dir data/web_national --refresh-live
+            uv run --frozen --no-dev risco export-web --out-dir site --web-pack-dir data/web_national --vendor-gis-dir vendor_gis --refresh-live
           else
-            uv run --frozen --no-dev risco export-web --out-dir site --refresh-live
+            uv run --frozen --no-dev risco export-web --out-dir site --vendor-gis-dir vendor_gis --refresh-live
           fi
+          test -f site/vendor/gis/maplibre-gl.css && test -f site/vendor/gis/maplibre-gl.js && test -f site/vendor/gis/pmtiles.js
+          test -f site/vendor/ecobr/tokens.css
+          ! grep -q "unpkg.com" site/index.html
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

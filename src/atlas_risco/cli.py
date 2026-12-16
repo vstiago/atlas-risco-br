@@ -329,23 +329,34 @@ def mapa_cmd(ctx: click.Context, host: str, port: int) -> None:
     default=None,
     help="Diretório contendo atlas_risco_br.pmtiles e Parquets DuckDB-Wasm.",
 )
+@click.option(
+    "--vendor-gis-dir",
+    type=click.Path(path_type=Path),
+    default=None,
+    help="Diretório com maplibre-gl.css, maplibre-gl.js e pmtiles.js verificados por SHA-256 para auto-hospedagem.",
+)
 @click.pass_context
 def export_web_cmd(
     ctx: click.Context,
     out_dir: Path,
     refresh_live: bool,
     web_pack_dir: Path | None,
+    vendor_gis_dir: Path | None,
 ) -> None:
     """Exporta site estático pronto para GitHub Pages / Cloudflare Pages."""
     from atlas_risco.web.exporter import export_static_site
 
     engine: AtlasEngine = ctx.obj["engine"]
-    summary = export_static_site(
-        engine,
-        out_dir=out_dir,
-        refresh_live=refresh_live,
-        web_pack_dir=web_pack_dir,
-    )
+    try:
+        summary = export_static_site(
+            engine,
+            out_dir=out_dir,
+            refresh_live=refresh_live,
+            web_pack_dir=web_pack_dir,
+            vendor_gis_dir=vendor_gis_dir,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
     click.echo(json.dumps(summary, ensure_ascii=False, indent=2))
 
 
