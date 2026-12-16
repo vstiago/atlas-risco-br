@@ -496,8 +496,18 @@ def test_eco_wbs_3_6_ecobr_kit_adoption(engine: AtlasEngine, tmp_path: Path) -> 
 
     client = TestClient(create_app(engine))
     assert client.get("/404.html").status_code == 200
+    nf_resp = client.get("/rota-inexistente")
+    assert nf_resp.status_code == 404
+    assert "Atlas Risco BR" in nf_resp.text
+    api_nf = client.get("/api/rota-inexistente")
+    assert api_nf.status_code == 404
+    assert api_nf.json() == {"error": "Not found"}
 
     index_html = (static_dir / "index.html").read_text(encoding="utf-8")
+    styles_css = (static_dir / "styles.css").read_text(encoding="utf-8")
+    assert "about-modal-note" in index_html
+    assert 'class="caveat-box" style=' not in index_html
+    assert styles_css.index(".search-input-wrap") < styles_css.index("@media (max-width: 1180px)")
     assert 'data-eco-site="atlas"' in index_html
     assert 'http-equiv="Content-Security-Policy"' in index_html
     assert "/static/vendor/ecobr/tokens.css" in index_html
@@ -530,7 +540,7 @@ assert.equal(CARD_PALETTES.atlas.accent, "#156599");
 const cardRes = buildSafeCardPayload({
   siteId: "atlas",
   appName: "atlas-risco-br",
-  slug: "muni-3303906",
+  slug: "",
   title: "Petrópolis/RJ (IBGE 3303906)",
   category: "Atlas Risco BR · Painel Municipal",
   competencia: "data-v2026.12.06",
@@ -542,6 +552,7 @@ const cardRes = buildSafeCardPayload({
   shareUrl: "https://vstiago.github.io/atlas-risco-br/#muni=3303906",
 });
 assert.equal(cardRes.ok, true);
+assert.equal(cardRes.payload.routeLabel, "vstiago.github.io/atlas-risco-br/");
 assert.ok(cardRes.payload.legalBasis.includes("199"));
 assert.ok(cardRes.payload.legalBasis.includes("193"));
 assert.ok(cardRes.payload.legalBasis.includes("192"));
@@ -603,11 +614,13 @@ function makeEl(id) {
   };
 }
 
+const winListeners = {};
 const sandbox = {
   window: {
     localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     matchMedia: () => ({ matches: false, addEventListener: () => {} }),
-    addEventListener: () => {},
+    addEventListener: (ev, fn) => { (winListeners[ev] = winListeners[ev] || []).push(fn); },
+    dispatchEvent: (ev) => { (winListeners[ev?.type] || []).forEach((fn) => fn(ev)); },
     requestAnimationFrame: (cb) => cb(),
     location: { href: "https://vstiago.github.io/atlas-risco-br/?cep=25620000#muni=3303906", hash: "#muni=3303906", search: "?cep=25620000" },
   },
@@ -636,7 +649,7 @@ const sandbox = {
 sandbox.window.document = sandbox.document;
 const strippedCode = appCode.replace(/\\nbootstrap\\(\\)\\.catch[\\s\\S]*$/, "\\n");
 const ctx = vm.runInNewContext(
-  strippedCode + "\\n;({ state, parseMuniFromLocation, buildMuniShareUrl, buildAtlasReportData, renderInspector })",
+  strippedCode + "\\n;({ state, parseMuniFromLocation, buildMuniShareUrl, buildAtlasReportData, renderInspector, initThemeManager, updatePrintDossier })",
   sandbox,
 );
 
@@ -644,6 +657,25 @@ assert.equal(ctx.parseMuniFromLocation(), 3303906);
 const cleanUrl = ctx.buildMuniShareUrl(3303906);
 assert.equal(cleanUrl, "https://vstiago.github.io/atlas-risco-br/#muni=3303906");
 assert.ok(!cleanUrl.includes("cep"));
+
+ctx.initThemeManager();
+assert.equal(ctx.state.ecoPrefsBound, false);
+assert.equal(elements["btn-theme-toggle"].dataset.bound, "1");
+
+let initEcoPrefsCalls = 0;
+let capturedDossier = null;
+sandbox.window.AtlasEcoBr = {
+  initEcoPrefs(opts) {
+    initEcoPrefsCalls += 1;
+    return { opts };
+  },
+  populatePrintDossier(payload) {
+    capturedDossier = payload;
+  },
+};
+sandbox.window.dispatchEvent({ type: "atlas:ecobr-ready" });
+assert.equal(ctx.state.ecoPrefsBound, true);
+assert.equal(initEcoPrefsCalls, 1);
 
 ctx.state.cityBundle = {
   profile: {
@@ -668,6 +700,13 @@ assert.ok(outHtml.includes('id="btn-download-muni-card"'));
 assert.ok(outHtml.includes('id="btn-print-muni-dossier"'));
 const rep = ctx.buildAtlasReportData();
 assert.ok(rep.plainSummary.includes("199") && rep.plainSummary.includes("193") && rep.plainSummary.includes("192"));
+ctx.updatePrintDossier();
+assert.ok(capturedDossier && capturedDossier.title.includes("Petrópolis"));
+assert.ok(
+  capturedDossier.legalNotice.includes("199") &&
+    capturedDossier.legalNotice.includes("193") &&
+    capturedDossier.legalNotice.includes("192"),
+);
 console.log(JSON.stringify({ ok: true }));
 """
         vm_proc = subprocess.run(

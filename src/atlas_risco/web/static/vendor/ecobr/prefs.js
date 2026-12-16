@@ -150,8 +150,8 @@ export function applyFontScale(
   }
   if (fontResetBtn) {
     const isDefault = normalized === "md";
-    fontResetBtn.classList?.toggle("is-active", !isDefault);
-    fontResetBtn.setAttribute?.("aria-pressed", String(!isDefault));
+    fontResetBtn.classList?.toggle("is-active", isDefault);
+    fontResetBtn.setAttribute?.("aria-pressed", String(isDefault));
   }
   return normalized;
 }
@@ -215,8 +215,10 @@ export function initEcoPrefs({
       const resolved = resolveEffectiveTheme(currentTheme, w);
       return setThemeMode(resolved === "dark" ? "light" : "dark");
     }
-    const order = ["auto", "dark", "light"];
-    const next = order[(order.indexOf(currentTheme) + 1) % order.length];
+    const osPrefersDark = resolveEffectiveTheme("auto", w) === "dark";
+    const order = osPrefersDark ? ["auto", "light", "dark"] : ["auto", "dark", "light"];
+    const idx = order.indexOf(currentTheme);
+    const next = order[(idx + 1) % order.length];
     return setThemeMode(next);
   };
 

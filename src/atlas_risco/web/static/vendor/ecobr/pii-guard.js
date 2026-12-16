@@ -146,6 +146,7 @@ export const FORBIDDEN_PII_KEYS = new Set([
   "numero_enem",
   "redacao-rascunho",
   "texto_rascunho",
+  "ciptea",
 ]);
 
 export const PII_FIELD_DENYLIST_RE = new RegExp(
@@ -164,7 +165,7 @@ export const PII_VALUE_PATTERNS = Object.freeze([
   ["Sequência de 14 dígitos", /(?<!\d)\d{14}(?!\d)/],
   ["Inscrição ENEM (12 dígitos)", /\b2\d{11}\b/],
   ["Sequência de 11 dígitos", /(?<!\d)\d{11}(?!\d)/],
-  ["Chave Pix aleatória (UUID)", /\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/i],
+  ["Chave Pix aleatória (UUID)", /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i],
   ["E-mail", /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/],
   ["RG formatado", /\b\d{1,2}\.\d{3}\.\d{3}-[\dxX]\b/],
   ["Código CID", /\bCID[-\s]?(?:10|11)?\s*:?\s*[A-Z]\d{2}(?:\.\d)?\b/i],
@@ -202,6 +203,12 @@ export function containsPiiInInput(value, seen = new Set(), opts = {}) {
   if (typeof value === "string") {
     return containsPiiValue(value, opts);
   }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? containsPiiValue(String(value), opts) : null;
+  }
+  if (typeof value === "bigint") {
+    return containsPiiValue(value.toString(), opts);
+  }
   if (typeof value !== "object") return null;
   if (seen.has(value)) return null;
   seen.add(value);
@@ -214,12 +221,20 @@ export function containsPiiInInput(value, seen = new Set(), opts = {}) {
     return null;
   }
 
-  const extraKeys = opts?.extraForbiddenKeys ? new Set(opts.extraForbiddenKeys) : null;
+  const extraKeys = opts?.extraForbiddenKeys
+    ? new Set(Array.from(opts.extraForbiddenKeys, (k) => String(k).trim().toLowerCase()))
+    : null;
+  const allowedKeys = opts?.allowedKeys
+    ? new Set(Array.from(opts.allowedKeys, (k) => String(k).trim().toLowerCase()))
+    : null;
   const checkEmptyKeys = Boolean(opts?.rejectEmptyForbiddenKeys);
 
   for (const [rawKey, v] of Object.entries(value)) {
     const normKey = String(rawKey).trim().toLowerCase();
-    const isForbidden = FORBIDDEN_PII_KEYS.has(normKey) || Boolean(extraKeys?.has(normKey));
+    const isExplicitlyAllowed = Boolean(allowedKeys?.has(normKey));
+    const isForbidden =
+      !isExplicitlyAllowed &&
+      (FORBIDDEN_PII_KEYS.has(normKey) || Boolean(extraKeys?.has(normKey)));
     const hasValue = v !== null && v !== undefined && String(v).trim() !== "";
     if (isForbidden && (checkEmptyKeys || hasValue)) {
       return `Campo identificador '${rawKey}' não é permitido sem cadastro pessoal.`;

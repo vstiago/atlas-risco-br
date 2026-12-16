@@ -123,11 +123,13 @@ export function buildSafeCardPayload({
   const safeLegal = cleanLine(legalBasis, 110);
   const base = defaultBaseUrl || pal.defaultBaseUrl;
 
+  const urlForPiiCheck = String(shareUrl || "").replace(/([#&]s=)[A-Za-z0-9_-]+/g, "$1");
   const piiReason = containsPiiInInput({
     title: safeTitle,
     category: safeCategory,
+    competencia: safeComp,
     legalBasis: safeLegal,
-    shareUrl,
+    shareUrl: urlForPiiCheck,
   });
   if (piiReason) {
     return {
@@ -253,44 +255,65 @@ export function renderResultCardToCanvas(
   ctx.fillStyle = "#556474";
   ctx.fillText(String(payload.category || "").toUpperCase(), x0, pad + (isLandscape ? 62 : 70));
 
-  const titleSize = isLandscape ? 36 : 44;
+  const titleSize = isLandscape ? 34 : 44;
   ctx.font = `700 ${titleSize}px ${serif}`;
   ctx.fillStyle = "#182430";
   const titleLines = wrapCanvasLines(ctx, payload.title, contentW, 2);
-  let y = pad + (isLandscape ? 98 : 114);
+  let y = pad + (isLandscape ? 94 : 114);
   for (const line of titleLines) {
     ctx.fillText(line, x0, y);
-    y += titleSize + 10;
+    y += titleSize + 8;
   }
 
-  const qrSize = isLandscape ? 176 : 184;
+  const qrSize = isLandscape ? 156 : 184;
   const listWidth = isLandscape ? contentW - qrSize - 28 : contentW;
-  const boxHeight = isLandscape ? 64 : 112;
-  const gap = isLandscape ? 12 : 16;
-  y += isLandscape ? 12 : 24;
+  const boxHeight = isLandscape ? 60 : 112;
+  const gap = isLandscape ? 10 : 16;
+  y += isLandscape ? 10 : 24;
 
   const maxBoxes = isLandscape ? 3 : 4;
   const shown = (payload.highlights || []).slice(0, maxBoxes);
-  ctx.font = `500 ${isLandscape ? 20 : 25}px ${sans}`;
+  ctx.font = `500 ${isLandscape ? 19 : 25}px ${sans}`;
   for (const item of shown) {
     roundRect(ctx, x0, y, listWidth, boxHeight, 12, "#F3EFE6", "#E2DACB", 1.5);
     ctx.fillStyle = "#182430";
     const hLines = wrapCanvasLines(ctx, item, listWidth - 36, isLandscape ? 2 : 3);
-    let ly = y + (isLandscape ? 12 : 18);
+    let ly = y + (isLandscape ? 10 : 18);
     for (const hl of hLines) {
       ctx.fillText(hl, x0 + 18, ly);
-      ly += isLandscape ? 24 : 30;
+      ly += isLandscape ? 22 : 30;
     }
     y += boxHeight + gap;
   }
 
   if (isLandscape) {
     const qrX = innerRight - qrSize;
-    const qrY = pad + 190;
+    const qrY = pad + 196;
     drawQrOnCanvas(ctx, payload.qrUrl, qrX, qrY, qrSize, pal, pal.defaultBaseUrl);
     ctx.font = `600 14px ${sans}`;
     ctx.fillStyle = "#556474";
-    ctx.fillText("Abra a simulação por QR", qrX, qrY + qrSize + 10);
+    ctx.fillText("Abra por QR Code", qrX, qrY + qrSize + 8);
+
+    const footerY = height - pad - 92;
+    ctx.font = `700 18px ${sans}`;
+    ctx.fillStyle = pal.accentInk;
+    ctx.fillText(payload.routeLabel || pal.defaultBaseUrl, x0, footerY);
+
+    ctx.font = `400 16px ${sans}`;
+    ctx.fillStyle = "#3D4C5C";
+    const basisLines = wrapCanvasLines(ctx, payload.legalBasis, contentW, 2);
+    let by = footerY + 26;
+    for (const bl of basisLines) {
+      ctx.fillText(bl, x0, by);
+      by += 20;
+    }
+    ctx.font = `600 15px ${sans}`;
+    ctx.fillStyle = "#556474";
+    ctx.fillText(
+      "Cálculo informativo feito no seu aparelho, sem cadastro.",
+      x0,
+      footerY + 68,
+    );
   } else {
     const footerY = height - pad - qrSize - 28;
     drawQrOnCanvas(ctx, payload.qrUrl, x0, footerY, qrSize, pal, pal.defaultBaseUrl);
@@ -327,11 +350,16 @@ export function downloadResultCardPng(
   const canvas = d.createElement("canvas");
   renderResultCardToCanvas(canvas, payload, { format, palette });
   const dataUrl = typeof canvas.toDataURL === "function" ? canvas.toDataURL("image/png") : "";
+  if (!dataUrl) {
+    return { ok: false, error: "Canvas indisponível para exportar PNG." };
+  }
   const resolvedName =
     filename || `${payload.appName || "ecobr"}-${payload.slug || "resumo"}-${format}.png`;
   const link = d.createElement("a");
   link.href = dataUrl;
   link.download = resolvedName;
+  d.body?.appendChild?.(link);
   link.click?.();
+  link.remove?.();
   return { ok: true, dataUrl, filename: resolvedName };
 }

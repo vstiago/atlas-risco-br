@@ -109,7 +109,7 @@ const state = {
 let setMobileView = () => {};
 
 const THEME_STORAGE_KEY = "ecobr:theme";
-const THEME_MODES = ["auto", "light", "dark"];
+const THEME_MODES = ["auto", "dark", "light"];
 const THEME_LABELS = {
   auto: "Tema: Auto",
   light: "Tema: Claro",
@@ -198,8 +198,10 @@ function initThemeManager() {
     btn.dataset.bound = "1";
     btn.addEventListener("click", () => {
       if (state.ecoPrefsBound) return;
-      const idx = THEME_MODES.indexOf(currentMode);
-      currentMode = THEME_MODES[(idx + 1) % THEME_MODES.length];
+      const osDark = Boolean(window.matchMedia?.("(prefers-color-scheme: dark)")?.matches);
+      const order = osDark ? ["auto", "light", "dark"] : THEME_MODES;
+      const idx = order.indexOf(currentMode);
+      currentMode = order[(idx + 1) % order.length];
       applyThemeMode(currentMode, true);
     });
   }
@@ -1102,7 +1104,7 @@ function bindInspectorShareActions() {
     const cardRes = bridge.buildSafeCardPayload({
       siteId: "atlas",
       appName: "atlas-risco-br",
-      slug: `muni-${rep.codeMuni}`,
+      slug: "",
       title: rep.title,
       category: "Atlas Risco BR · Painel Municipal",
       competencia: rep.competencia,
@@ -1114,13 +1116,17 @@ function bindInspectorShareActions() {
       setFeedback(cardRes.error || "Não foi possível gerar o cartão.");
       return;
     }
-    bridge.downloadResultCardPng(cardRes.payload, {
-      format: "square",
-      filename: `atlas-risco-br-${rep.codeMuni}.png`,
-      palette: bridge.CARD_PALETTES?.atlas,
-      doc: document,
-    });
-    setFeedback("Cartão PNG salvo no aparelho.");
+    try {
+      bridge.downloadResultCardPng(cardRes.payload, {
+        format: "square",
+        filename: `atlas-risco-br-${rep.codeMuni}.png`,
+        palette: bridge.CARD_PALETTES?.atlas,
+        doc: document,
+      });
+      setFeedback("Cartão PNG salvo no aparelho.");
+    } catch (err) {
+      setFeedback(err?.message || "Não foi possível salvar o cartão PNG.");
+    }
   });
 
   document.getElementById("btn-print-muni-dossier")?.addEventListener("click", () => {

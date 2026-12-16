@@ -98,7 +98,7 @@ export function extractResultLines(
   const lines = [];
   const seen = new Set();
   const blocks = resultEl.querySelectorAll
-    ? resultEl.querySelectorAll("h3, h4, p, .metric-card, .offer-card, .alert-box, li")
+    ? resultEl.querySelectorAll("h3, h4, p, .metric-card, .metric-box, .kpi-box, .offer-card, .alert-box, li")
     : [];
   for (const node of blocks) {
     if (ignoreContainerSelector && node.closest?.(ignoreContainerSelector)) continue;
