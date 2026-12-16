@@ -52,8 +52,10 @@ def export_static_site(
     static_src = Path(str(resources.files("atlas_risco").joinpath("web").joinpath("static")))
     for fname in (
         "index.html",
+        "404.html",
         "styles.css",
         "app.js",
+        "ecobr-bridge.js",
         "duckdb_client.js",
         "llms.txt",
         "manifest.webmanifest",
@@ -65,6 +67,13 @@ def export_static_site(
         if fname == "index.html":
             # Rewrite all /static/... references to relative ./... paths for static hosting
             content = _STATIC_ATTR_RE.sub(r"\1./", content)
+        elif fname == "404.html":
+            # GitHub Pages serves 404.html at arbitrary nested paths under /atlas-risco-br/
+            content = _STATIC_ATTR_RE.sub(r"\1/atlas-risco-br/", content)
+            content = content.replace(
+                'class="btn-home" href="/"',
+                'class="btn-home" href="/atlas-risco-br/"',
+            )
         (out_dir / fname).write_text(content, encoding="utf-8")
 
     for bin_fname in ("og-image.png", "favicon.ico"):
@@ -72,12 +81,13 @@ def export_static_site(
         if src_bin.exists():
             shutil.copy2(src_bin, out_dir / bin_fname)
 
-    icons_src = static_src / "icons"
-    if icons_src.is_dir():
-        icons_out = out_dir / "icons"
-        if icons_out.exists():
-            shutil.rmtree(icons_out)
-        shutil.copytree(icons_src, icons_out)
+    for sub_dir_name in ("icons", "vendor"):
+        sub_src = static_src / sub_dir_name
+        if sub_src.is_dir():
+            sub_out = out_dir / sub_dir_name
+            if sub_out.exists():
+                shutil.rmtree(sub_out)
+            shutil.copytree(sub_src, sub_out)
 
     (out_dir / "sitemap.xml").write_text(build_sitemap_xml(), encoding="utf-8")
 

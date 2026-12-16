@@ -105,6 +105,9 @@ def create_app(engine: AtlasEngine) -> Starlette:
     async def index(_request: Request) -> FileResponse:
         return FileResponse(static_path / "index.html")
 
+    async def not_found_page(_request: Request) -> FileResponse:
+        return FileResponse(static_path / "404.html")
+
     async def favicon(_request: Request) -> FileResponse:
         return FileResponse(static_path / "favicon.ico", media_type="image/x-icon")
 
@@ -206,6 +209,7 @@ def create_app(engine: AtlasEngine) -> Starlette:
 
     routes = [
         Route("/", index),
+        Route("/404.html", not_found_page),
         Route("/favicon.ico", favicon),
         Route("/llms.txt", llms_txt),
         Route("/manifest.webmanifest", manifest_webmanifest),
@@ -230,7 +234,19 @@ def create_app(engine: AtlasEngine) -> Starlette:
             expose_headers=["Accept-Ranges", "Content-Range", "Content-Length", "ETag"],
         )
     ]
-    return Starlette(routes=routes, middleware=middleware)
+    async def not_found_handler(request: Request, exc: Exception) -> Response:
+        if request.url.path.startswith(("/api/", "/data/")):
+            return JSONResponse({"error": "Not found"}, status_code=404)
+        nf_path = static_path / "404.html"
+        if nf_path.is_file():
+            return FileResponse(nf_path, media_type="text/html", status_code=404)
+        return Response("Not found", status_code=404, media_type="text/plain")
+
+    return Starlette(
+        routes=routes,
+        middleware=middleware,
+        exception_handlers={404: not_found_handler},
+    )
 
 
 def run_server(engine: AtlasEngine, *, host: str = "127.0.0.1", port: int = 8765) -> None:

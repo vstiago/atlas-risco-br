@@ -209,7 +209,8 @@ def test_eco_wbs_2_5_wave2_regressions() -> None:
 
     # Unified ecobr:theme without external font CDNs
     assert 'content="light dark"' in index_html
-    assert "ecobr:theme" in index_html
+    assert "vendor/ecobr/theme-init.js" in index_html
+    assert "ecobr:theme" in (static_dir / "vendor" / "ecobr" / "theme-init.js").read_text(encoding="utf-8")
     assert "ecobr:theme" in app_js
     assert ':root[data-theme="dark"]' in styles_css
     assert "prefers-color-scheme: dark" in styles_css
@@ -427,3 +428,307 @@ assert.equal(elements["rain-sim-panel"].classList.contains("is-collapsed"), fals
             check=True,
         )
         assert proc.returncode == 0
+
+
+def test_eco_wbs_3_6_ecobr_kit_adoption(engine: AtlasEngine, tmp_path: Path) -> None:
+    import importlib.util
+    import shutil
+    import subprocess
+    from importlib import resources
+
+    from ecobr_kit.audit import WebAuditConfig, audit_web_dir
+    from ecobr_kit.sync import sync_web_assets
+
+    static_dir = Path(str(resources.files("atlas_risco").joinpath("web").joinpath("static")))
+    vendor_dir = static_dir / "vendor" / "ecobr"
+
+    sync_res = sync_web_assets(vendor_dir, profile="tier1", check=True)
+    assert sync_res.ok, f"Ativos vendored tier1 fora de sincronia: {sync_res}"
+
+    audit_issues = audit_web_dir(
+        WebAuditConfig(
+            web_dir=static_dir,
+            check_sw=False,
+            allow_unsafe_inline_scripts=False,
+            allowed_hosts=(
+                "unpkg.com",
+                "cdn.jsdelivr.net",
+                "tiles.openfreemap.org",
+                "tile.openstreetmap.org",
+            ),
+            check_manifest=True,
+        )
+    )
+    errors = [issue for issue in audit_issues if issue.level == "error"]
+    assert not errors, f"Auditoria ecobr-kit falhou para Atlas: {errors}"
+
+    root_dir = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        "atlas_check_versions", root_dir / "scripts" / "check_versions.py"
+    )
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.main() == 0
+
+    out_dir = tmp_path / "atlas_export_w3"
+    export_static_site(engine, out_dir=out_dir, refresh_live=False)
+
+    not_found_html = (out_dir / "404.html").read_text(encoding="utf-8")
+    assert "/static/" not in not_found_html
+    assert 'class="btn-home" href="/atlas-risco-br/"' in not_found_html
+    assert "/atlas-risco-br/vendor/ecobr/theme-init.js" in not_found_html
+    assert "/atlas-risco-br/vendor/ecobr/tokens.css" in not_found_html
+    assert "tel:199" in not_found_html
+    assert "tel:193" in not_found_html
+    assert "tel:192" in not_found_html
+    assert (out_dir / "ecobr-bridge.js").is_file()
+    for fname in (
+        "tokens.css",
+        "theme-init.js",
+        "prefs.js",
+        "qrcode.js",
+        "pii-guard.js",
+        "share-card.js",
+        "report-core.js",
+        "ecosystem.json",
+    ):
+        assert (out_dir / "vendor" / "ecobr" / fname).is_file(), f"Missing exported vendor file: {fname}"
+
+    client = TestClient(create_app(engine))
+    assert client.get("/404.html").status_code == 200
+    nf_resp = client.get("/rota-inexistente")
+    assert nf_resp.status_code == 404
+    assert "Atlas Risco BR" in nf_resp.text
+    assert 'class="btn-home" href="/"' in nf_resp.text
+    api_nf = client.get("/api/rota-inexistente")
+    assert api_nf.status_code == 404
+    assert api_nf.json() == {"error": "Not found"}
+
+    index_html = (static_dir / "index.html").read_text(encoding="utf-8")
+    styles_css = (static_dir / "styles.css").read_text(encoding="utf-8")
+    assert "about-modal-note" in index_html
+    assert 'class="caveat-box" style=' not in index_html
+    assert styles_css.index(".search-input-wrap") < styles_css.index("@media (max-width: 1180px)")
+    assert 'data-eco-site="atlas"' in index_html
+    assert 'http-equiv="Content-Security-Policy"' in index_html
+    assert "/static/vendor/ecobr/tokens.css" in index_html
+    assert "/static/ecobr-bridge.js" in index_html
+    for eid in (
+        'id="btn-font-dec"',
+        'id="btn-font-reset"',
+        'id="btn-font-inc"',
+        'id="print-dossier-header"',
+        'id="print-dossier-footer"',
+    ):
+        assert eid in index_html, f"Missing {eid} in index.html"
+
+    node_bin = shutil.which("node")
+    if node_bin is not None:
+        js_files = [
+            static_dir / "app.js",
+            static_dir / "ecobr-bridge.js",
+            *sorted(vendor_dir.glob("*.js")),
+        ]
+        for js_fp in js_files:
+            subprocess.run([node_bin, "--check", str(js_fp)], capture_output=True, text=True, check=True)
+
+        esm_script = """
+import assert from "node:assert/strict";
+import { containsPiiInInput } from "./vendor/ecobr/pii-guard.js";
+import { encodeQrMatrix } from "./vendor/ecobr/qrcode.js";
+import { buildSafeCardPayload, CARD_PALETTES } from "./vendor/ecobr/share-card.js";
+
+assert.equal(CARD_PALETTES.atlas.accent, "#156599");
+assert.equal(containsPiiInInput({ lat: -23.55051990123, lng: -46.63330800123456 }), null);
+assert.equal(containsPiiInInput({ lat: "-23.55051990123", lng: "-46.63330800123456" }), null);
+const cardRes = buildSafeCardPayload({
+  siteId: "atlas",
+  appName: "atlas-risco-br",
+  slug: "",
+  title: "Petrópolis/RJ (IBGE 3303906)",
+  category: "Atlas Risco BR · Painel Municipal",
+  competencia: "data-v2026.12.06",
+  highlights: [
+    "Situação: Monitoramento Preventivo",
+    "Chuva 24h: 35 mm · Alertas ativos: 1",
+  ],
+  legalBasis: "Informativo não-oficial. Emergência: Defesa Civil 199 · Bombeiros 193 · SAMU 192.",
+  shareUrl: "https://vstiago.github.io/atlas-risco-br/#muni=3303906",
+});
+assert.equal(cardRes.ok, true);
+assert.equal(cardRes.payload.routeLabel, "vstiago.github.io/atlas-risco-br/");
+assert.ok(cardRes.payload.legalBasis.includes("199"));
+assert.ok(cardRes.payload.legalBasis.includes("193"));
+assert.ok(cardRes.payload.legalBasis.includes("192"));
+assert.ok(encodeQrMatrix(cardRes.payload.qrUrl).size >= 21);
+assert.equal(
+  buildSafeCardPayload({
+    siteId: "atlas",
+    appName: "atlas-risco-br",
+    slug: "",
+    title: "Petrópolis/RJ (IBGE 3303906)",
+    shareUrl: "https://vstiago.github.io/atlas-risco-br/?a=1&s=12345678900",
+  }).ok,
+  false,
+);
+console.log(JSON.stringify({ ok: true }));
+"""
+        esm_proc = subprocess.run(
+            [node_bin, "--input-type=module", "-e", esm_script],
+            cwd=static_dir,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert json.loads(esm_proc.stdout)["ok"] is True
+
+        vm_harness = """
+const fs = require("node:fs");
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+
+const appCode = fs.readFileSync(process.argv[1], "utf8");
+const elements = {};
+function makeEl(id) {
+  const listeners = {};
+  const attrs = {};
+  const clsSet = new Set();
+  return {
+    id,
+    value: "",
+    textContent: "",
+    innerHTML: "",
+    hidden: false,
+    open: false,
+    children: [],
+    dataset: {},
+    style: {},
+    classList: {
+      toggle(c, f) {
+        if (f === undefined) {
+          if (clsSet.has(c)) clsSet.delete(c);
+          else clsSet.add(c);
+        } else if (f) clsSet.add(c);
+        else clsSet.delete(c);
+      },
+      add(c) { clsSet.add(c); },
+      remove(c) { clsSet.delete(c); },
+      contains(c) { return clsSet.has(c); },
+    },
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return attrs[k] ?? null; },
+    removeAttribute(k) { delete attrs[k]; },
+    addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+    dispatch(ev, o) { (listeners[ev] || []).forEach((fn) => fn(o || {})); },
+    querySelectorAll() { return []; },
+    querySelector() { return null; },
+    closest() { return null; },
+    contains() { return false; },
+    focus() {},
+  };
+}
+
+const winListeners = {};
+const sandbox = {
+  window: {
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+    addEventListener: (ev, fn) => { (winListeners[ev] = winListeners[ev] || []).push(fn); },
+    dispatchEvent: (ev) => { (winListeners[ev?.type] || []).forEach((fn) => fn(ev)); },
+    requestAnimationFrame: (cb) => cb(),
+    location: { href: "https://vstiago.github.io/atlas-risco-br/?cep=25620000#muni=3303906", hash: "#muni=3303906", search: "?cep=25620000" },
+  },
+  document: {
+    documentElement: makeEl("html"),
+    getElementById(id) { return (elements[id] = elements[id] || makeEl(id)); },
+    createElement(tag) { return makeEl(tag); },
+    querySelectorAll() { return []; },
+    addEventListener() {},
+  },
+  URLSearchParams,
+  URL,
+  console,
+  Set,
+  Map,
+  RegExp,
+  Math,
+  Array,
+  Object,
+  String,
+  Boolean,
+  Number,
+  Date,
+  JSON,
+};
+sandbox.window.document = sandbox.document;
+const strippedCode = appCode.replace(/\\nbootstrap\\(\\)\\.catch[\\s\\S]*$/, "\\n");
+const ctx = vm.runInNewContext(
+  strippedCode + "\\n;({ state, parseMuniFromLocation, buildMuniShareUrl, buildAtlasReportData, renderInspector, initThemeManager, updatePrintDossier })",
+  sandbox,
+);
+
+assert.equal(ctx.parseMuniFromLocation(), 3303906);
+const cleanUrl = ctx.buildMuniShareUrl(3303906);
+assert.equal(cleanUrl, "https://vstiago.github.io/atlas-risco-br/#muni=3303906");
+assert.ok(!cleanUrl.includes("cep"));
+
+ctx.initThemeManager();
+assert.equal(ctx.state.ecoPrefsBound, false);
+assert.equal(elements["btn-theme-toggle"].dataset.bound, "1");
+
+let initEcoPrefsCalls = 0;
+let capturedDossier = null;
+sandbox.window.AtlasEcoBr = {
+  initEcoPrefs(opts) {
+    initEcoPrefsCalls += 1;
+    return { opts };
+  },
+  populatePrintDossier(payload) {
+    capturedDossier = payload;
+  },
+};
+sandbox.window.dispatchEvent({ type: "atlas:ecobr-ready" });
+assert.equal(ctx.state.ecoPrefsBound, true);
+assert.equal(initEcoPrefsCalls, 1);
+
+ctx.state.cityBundle = {
+  profile: {
+    code_muni: 3303906,
+    name_muni: "Petrópolis",
+    uf: "RJ",
+    hazard_polygon_count: 12,
+    coverage_caveat: "ok",
+  },
+  exposure: {
+    censo_2022_total_population: 278881,
+    estimated_population_in_high_risk_polygons: 42000,
+    facilities_inside_risk_areas: [],
+    facilities_within_250m_buffer: [],
+  },
+  history: { disaster_events_total: 4, federal_recognitions_count: 3 },
+};
+ctx.renderInspector();
+const outHtml = elements["inspector-content"].innerHTML;
+assert.ok(outHtml.includes('id="inspector-share-bar"'));
+assert.ok(outHtml.includes('id="btn-download-muni-card"'));
+assert.ok(outHtml.includes('id="btn-print-muni-dossier"'));
+const rep = ctx.buildAtlasReportData();
+assert.ok(rep.plainSummary.includes("199") && rep.plainSummary.includes("193") && rep.plainSummary.includes("192"));
+ctx.updatePrintDossier();
+assert.ok(capturedDossier && capturedDossier.title.includes("Petrópolis"));
+assert.ok(
+  capturedDossier.legalNotice.includes("199") &&
+    capturedDossier.legalNotice.includes("193") &&
+    capturedDossier.legalNotice.includes("192"),
+);
+console.log(JSON.stringify({ ok: true }));
+"""
+        vm_proc = subprocess.run(
+            [node_bin, "-e", vm_harness, str(static_dir / "app.js")],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert json.loads(vm_proc.stdout)["ok"] is True
+

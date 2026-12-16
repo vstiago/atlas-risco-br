@@ -100,12 +100,16 @@ const state = {
   searchMarker: null,
   suggestTimer: null,
   pmtilesRegistered: false,
+  qrOpen: false,
+  ecoPrefsBound: false,
+  ecoPrefsController: null,
+  lastReportContext: null,
 };
 
 let setMobileView = () => {};
 
 const THEME_STORAGE_KEY = "ecobr:theme";
-const THEME_MODES = ["auto", "light", "dark"];
+const THEME_MODES = ["auto", "dark", "light"];
 const THEME_LABELS = {
   auto: "Tema: Auto",
   light: "Tema: Claro",
@@ -168,7 +172,24 @@ function applyThemeMode(mode, persist) {
   syncMapThemeStyle();
 }
 
+function bindEcoPrefsBridge() {
+  const bridge = window.AtlasEcoBr;
+  if (!bridge?.initEcoPrefs || state.ecoPrefsBound) return false;
+  state.ecoPrefsBound = true;
+  state.ecoPrefsController = bridge.initEcoPrefs({
+    cycle: "tri",
+    themeButton: document.getElementById("btn-theme-toggle"),
+    fontDecBtn: document.getElementById("btn-font-dec"),
+    fontResetBtn: document.getElementById("btn-font-reset"),
+    fontIncBtn: document.getElementById("btn-font-inc"),
+    onThemeChange: () => syncMapThemeStyle(),
+  });
+  return true;
+}
+
 function initThemeManager() {
+  if (bindEcoPrefsBridge()) return;
+
   let currentMode = readStoredThemeMode();
   applyThemeMode(currentMode, false);
 
@@ -176,27 +197,177 @@ function initThemeManager() {
   if (btn && !btn.dataset.bound) {
     btn.dataset.bound = "1";
     btn.addEventListener("click", () => {
-      const idx = THEME_MODES.indexOf(currentMode);
-      currentMode = THEME_MODES[(idx + 1) % THEME_MODES.length];
+      if (state.ecoPrefsBound) return;
+      const osDark = Boolean(window.matchMedia?.("(prefers-color-scheme: dark)")?.matches);
+      const order = osDark ? ["auto", "light", "dark"] : THEME_MODES;
+      const idx = order.indexOf(currentMode);
+      currentMode = order[(idx + 1) % order.length];
       applyThemeMode(currentMode, true);
     });
   }
 
+  window.addEventListener("atlas:ecobr-ready", () => {
+    bindEcoPrefsBridge();
+  });
   window.addEventListener("storage", (ev) => {
+    if (state.ecoPrefsBound) return;
     if (ev.key === THEME_STORAGE_KEY || ev.key === null) {
       currentMode = readStoredThemeMode();
       applyThemeMode(currentMode, false);
     }
   });
   window.addEventListener("pageshow", () => {
+    if (state.ecoPrefsBound) return;
     currentMode = readStoredThemeMode();
     applyThemeMode(currentMode, false);
   });
   window.matchMedia?.("(prefers-color-scheme: dark)")?.addEventListener("change", () => {
-    if (currentMode === "auto") {
+    if (!state.ecoPrefsBound && currentMode === "auto") {
       syncMapThemeStyle();
     }
   });
+}
+
+function parseMuniFromLocation() {
+  try {
+    const hash = String(window.location?.hash || "");
+    const hashParams = new URLSearchParams(hash.replace(/^#/, ""));
+    const rawHash = hashParams.get("muni");
+    if (rawHash && /^\d{7}$/.test(rawHash.trim())) {
+      return Number(rawHash.trim());
+    }
+    const directMatch = hash.match(/muni=(\d{7})\b/i);
+    if (directMatch) return Number(directMatch[1]);
+    const search = String(window.location?.search || "");
+    const rawSearch = new URLSearchParams(search).get("muni");
+    if (rawSearch && /^\d{7}$/.test(rawSearch.trim())) {
+      return Number(rawSearch.trim());
+    }
+  } catch (_) {
+    // Location indisponível
+  }
+  return null;
+}
+
+function buildMuniShareUrl(codeMuni) {
+  const baseHref = window.location?.href || "https://vstiago.github.io/atlas-risco-br/";
+  try {
+    const url = new URL(baseHref);
+    url.search = "";
+    url.hash = codeMuni ? `muni=${encodeURIComponent(String(codeMuni))}` : "";
+    return url.href;
+  } catch (_) {
+    return codeMuni
+      ? `https://vstiago.github.io/atlas-risco-br/#muni=${encodeURIComponent(String(codeMuni))}`
+      : "https://vstiago.github.io/atlas-risco-br/";
+  }
+}
+
+function syncMuniHash(codeMuni) {
+  try {
+    const targetUrl = buildMuniShareUrl(codeMuni);
+    if (window.history?.replaceState && window.location?.href !== targetUrl) {
+      window.history.replaceState(null, "", targetUrl);
+    }
+  } catch (_) {
+    // Ignora em ambientes sem history API
+  }
+}
+
+function buildAtlasReportData() {
+  const bundle = state.cityBundle;
+  if (!bundle?.profile) return null;
+  const prof = bundle.profile;
+  const exp = bundle.exposure || {};
+  const hist = bundle.history || {};
+  const ctx = state.lastReportContext || {};
+  const codeMuni = prof.code_muni;
+  const shareUrl = buildMuniShareUrl(codeMuni);
+  const title = `${prof.name_muni}/${prof.uf} (IBGE ${codeMuni})`;
+  const semText = ctx.semTitle
+    ? `${ctx.semTitle}${ctx.semBadge ? ` (${ctx.semBadge})` : ""}`
+    : "Consulta municipal";
+  const rainText = ctx.eff24Display || "0 mm";
+  const alertsCount = Number(ctx.alertsCount || 0);
+  const hazardsCount = Number(prof.hazard_polygon_count || 0);
+  const popHigh = Number(exp.estimated_population_in_high_risk_polygons || 0);
+  const facInside = Array.isArray(exp.facilities_inside_risk_areas)
+    ? exp.facilities_inside_risk_areas.length
+    : 0;
+  const reconCount = Number(hist.federal_recognitions_count || 0);
+
+  const highlights = [
+    `Situação: ${semText}`,
+    `Chuva 24h: ${rainText} · Alertas ativos: ${alertsCount}`,
+    `Áreas mapeadas: ${fmtNum(hazardsCount)} · Escolas/Saúde em risco: ${fmtNum(facInside)}`,
+    `Pop. em áreas R3/R4/ZAS: ${fmtNum(popHigh)} · Emergência: 199 / 193 / 192`,
+  ];
+  const legalBasis =
+    "Informativo não-oficial. Emergência: Defesa Civil 199 · Bombeiros 193 · SAMU 192.";
+  const plainSummary = [
+    `=== Atlas Risco BR — ${title} ===`,
+    `Situação: ${semText}`,
+    `Chuva efetiva 24h: ${rainText} | Alertas ativos: ${alertsCount}`,
+    `Áreas de risco mapeadas: ${fmtNum(hazardsCount)} | Escolas/UBS em risco: ${fmtNum(facInside)} | Pop. exposta est.: ${fmtNum(popHigh)}`,
+    `Histórico S2iD reconhecido: ${fmtNum(reconCount)}`,
+    `Link direto do município: ${shareUrl}`,
+    "Aviso de Segurança de Vida: Defesa Civil 199 · Bombeiros 193 · SAMU 192.",
+  ].join("\n");
+
+  return {
+    codeMuni,
+    title,
+    cityLabel: `${prof.name_muni}/${prof.uf}`,
+    competencia: state.bootstrap?.snapshot_tag || "",
+    shareUrl,
+    highlights,
+    legalBasis,
+    plainSummary,
+    hazardsCount,
+    alertsCount,
+    rainText,
+    semText,
+  };
+}
+
+function updatePrintDossier() {
+  const headerEl = document.getElementById("print-dossier-header");
+  const footerEl = document.getElementById("print-dossier-footer");
+  if (!headerEl && !footerEl) return;
+  const rep = buildAtlasReportData();
+  if (!rep) {
+    if (headerEl) headerEl.innerHTML = "";
+    if (footerEl) footerEl.innerHTML = "";
+    return;
+  }
+  const bridge = window.AtlasEcoBr;
+  if (bridge?.populatePrintDossier) {
+    bridge.populatePrintDossier({
+      headerEl,
+      footerEl,
+      appName: "Atlas Risco BR",
+      category: "Painel Municipal de Risco",
+      title: rep.title,
+      competencia: rep.competencia,
+      paramsLines: [
+        { label: "Situação", value: rep.semText },
+        { label: "Chuva 24h", value: rep.rainText },
+        { label: "Alertas ativos", value: String(rep.alertsCount) },
+      ],
+      shareUrl: rep.shareUrl,
+      includeQr: true,
+      legalNotice: rep.legalBasis,
+      darkColor: "#0d4266",
+      doc: document,
+    });
+    return;
+  }
+  if (headerEl) {
+    headerEl.textContent = `Atlas Risco BR — ${rep.title} | ${rep.semText}`;
+  }
+  if (footerEl) {
+    footerEl.textContent = rep.legalBasis;
+  }
 }
 
 function absUrl(urlOrPath) {
@@ -479,6 +650,8 @@ function renderInspector() {
         </p>
       </section>
     `;
+    state.lastReportContext = null;
+    updatePrintDossier();
     return;
   }
 
@@ -547,6 +720,13 @@ function renderInspector() {
     semBadge = "Feed >6h";
   }
 
+  state.lastReportContext = {
+    semTitle,
+    semBadge,
+    eff24Display,
+    alertsCount: alerts.length,
+  };
+
   html += `
     <div class="risk-semaphore ${semLevel}" id="risk-semaphore">
       <span class="risk-semaphore-label">Situação em ${escapeHtml(prof.name_muni)}/${escapeHtml(prof.uf)}: ${semTitle}</span>
@@ -575,6 +755,28 @@ function renderInspector() {
       </section>
     `;
   }
+
+  html += `
+    <section class="inspector-share-bar no-print" id="inspector-share-bar" aria-label="Compartilhar e imprimir relatório municipal">
+      <div class="inspector-share-actions">
+        <button type="button" class="share-action-btn" id="btn-share-muni-link">Copiar link</button>
+        <button
+          type="button"
+          class="share-action-btn"
+          id="btn-toggle-muni-qr"
+          aria-expanded="${state.qrOpen ? "true" : "false"}"
+          aria-controls="inspector-qr-box"
+        >QR Code</button>
+        <button type="button" class="share-action-btn is-primary" id="btn-download-muni-card">Cartão PNG</button>
+        <button type="button" class="share-action-btn" id="btn-print-muni-dossier">Imprimir A4</button>
+      </div>
+      <p id="inspector-share-feedback" class="inspector-share-feedback" aria-live="polite"></p>
+      <div id="inspector-qr-box" class="inspector-qr-box"${state.qrOpen ? "" : " hidden"}>
+        <div id="inspector-qr-svg" class="inspector-qr-svg"></div>
+        <div class="inspector-qr-caption">Link direto do município (sem CEP ou coordenadas). Emergência: Defesa Civil 199 · Bombeiros 193 · SAMU 192.</div>
+      </div>
+    </section>
+  `;
 
   // 1. Selected Point / CEP card if present
   if (state.selectedPointReport) {
@@ -803,6 +1005,9 @@ function renderInspector() {
 
   el.innerHTML = html;
 
+  bindInspectorShareActions();
+  updatePrintDossier();
+
   document.getElementById("clear-point-btn")?.addEventListener("click", () => {
     state.selectedPointReport = null;
     if (state.searchMarker) {
@@ -829,6 +1034,110 @@ function renderInspector() {
         flyToFacility();
       }
     });
+  });
+}
+
+function bindInspectorShareActions() {
+  const feedbackEl = document.getElementById("inspector-share-feedback");
+  const setFeedback = (msg) => {
+    if (feedbackEl) feedbackEl.textContent = msg;
+  };
+  const qrBox = document.getElementById("inspector-qr-box");
+  const qrSvgEl = document.getElementById("inspector-qr-svg");
+  const qrBtn = document.getElementById("btn-toggle-muni-qr");
+
+  const renderQrIfOpen = () => {
+    if (!state.qrOpen || !qrSvgEl) return;
+    const rep = buildAtlasReportData();
+    if (!rep) return;
+    const bridge = window.AtlasEcoBr;
+    if (bridge?.renderShareQrInto) {
+      bridge.renderShareQrInto(qrSvgEl, rep.shareUrl, {
+        size: 96,
+        darkColor: "#0d4266",
+        doc: document,
+      });
+    } else {
+      qrSvgEl.textContent = rep.shareUrl;
+    }
+  };
+
+  renderQrIfOpen();
+
+  document.getElementById("btn-share-muni-link")?.addEventListener("click", async () => {
+    const rep = buildAtlasReportData();
+    if (!rep) return;
+    const bridge = window.AtlasEcoBr;
+    let copied = false;
+    try {
+      if (bridge?.copyTextToClipboard) {
+        copied = await bridge.copyTextToClipboard(rep.shareUrl, { doc: document });
+      } else if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(rep.shareUrl);
+        copied = true;
+      }
+    } catch (_) {
+      copied = false;
+    }
+    setFeedback(
+      copied
+        ? "Link do município copiado (sem CEP ou endereço)."
+        : `Link do município: ${rep.shareUrl}`,
+    );
+  });
+
+  qrBtn?.addEventListener("click", () => {
+    state.qrOpen = !state.qrOpen;
+    if (qrBox) qrBox.hidden = !state.qrOpen;
+    qrBtn.setAttribute("aria-expanded", state.qrOpen ? "true" : "false");
+    renderQrIfOpen();
+  });
+
+  document.getElementById("btn-download-muni-card")?.addEventListener("click", () => {
+    const rep = buildAtlasReportData();
+    if (!rep) return;
+    const bridge = window.AtlasEcoBr;
+    if (!bridge?.buildSafeCardPayload || !bridge?.downloadResultCardPng) {
+      setFeedback("Gerador de cartão ainda carregando; tente novamente em instantes.");
+      return;
+    }
+    const cardRes = bridge.buildSafeCardPayload({
+      siteId: "atlas",
+      appName: "atlas-risco-br",
+      slug: "",
+      title: rep.title,
+      category: "Atlas Risco BR · Painel Municipal",
+      competencia: rep.competencia,
+      highlights: rep.highlights,
+      legalBasis: rep.legalBasis,
+      shareUrl: rep.shareUrl,
+    });
+    if (!cardRes.ok) {
+      setFeedback(cardRes.error || "Não foi possível gerar o cartão.");
+      return;
+    }
+    try {
+      const dlRes = bridge.downloadResultCardPng(cardRes.payload, {
+        format: "square",
+        filename: `atlas-risco-br-${rep.codeMuni}.png`,
+        palette: bridge.CARD_PALETTES?.atlas,
+        doc: document,
+      });
+      if (dlRes && dlRes.ok === false) {
+        setFeedback(dlRes.error || "Não foi possível salvar o cartão PNG.");
+        return;
+      }
+      setFeedback("Cartão PNG salvo no aparelho.");
+    } catch (err) {
+      setFeedback(err?.message || "Não foi possível salvar o cartão PNG.");
+    }
+  });
+
+  document.getElementById("btn-print-muni-dossier")?.addEventListener("click", () => {
+    updatePrintDossier();
+    if (typeof window.print === "function") {
+      window.print();
+    }
   });
 }
 
@@ -940,6 +1249,8 @@ function selectBrazilOverview() {
   state.liveLoading = false;
   state.pendingCityLabel = null;
   state.selectedPointReport = null;
+  state.qrOpen = false;
+  syncMuniHash(null);
   clearSuggestions();
   if (state.searchMarker) {
     state.searchMarker.remove();
@@ -1010,6 +1321,7 @@ async function selectCity(codeMuni, labelHint = null) {
   state.liveLoading = true;
   state.pendingCityLabel = labelHint;
   state.selectedPointReport = null;
+  state.qrOpen = false;
   clearSuggestions();
   if (state.searchMarker) {
     state.searchMarker.remove();
@@ -1065,6 +1377,7 @@ async function selectCity(codeMuni, labelHint = null) {
 
   const prof = cityBundle.profile;
   renderCitySwitcher();
+  syncMuniHash(targetMuni);
 
   if (state.mapReady && state.map) {
     state.map.stop();
@@ -1769,6 +2082,14 @@ function setupUiChrome() {
       );
     });
   });
+
+  window.addEventListener("beforeprint", () => updatePrintDossier());
+  window.addEventListener("hashchange", () => {
+    const hashMuni = parseMuniFromLocation();
+    if (hashMuni && hashMuni !== state.currentCodeMuni && state.bootstrap) {
+      selectCity(hashMuni);
+    }
+  });
 }
 
 async function bootstrap() {
@@ -1819,9 +2140,10 @@ async function bootstrap() {
     slider.dispatchEvent(new Event("input"));
   });
 
-  // Start with Petrópolis/RJ (3303906) or first pilot city
+  // Start with deep-linked #muni=..., Petrópolis/RJ (3303906), or first pilot city
+  const hashMuni = parseMuniFromLocation();
   const defaultCity = state.bootstrap.cities.find((c) => c.code_muni === 3303906) || state.bootstrap.cities[0];
-  await selectCity(defaultCity.code_muni);
+  await selectCity(hashMuni || defaultCity.code_muni);
 }
 
 bootstrap().catch((err) => {
