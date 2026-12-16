@@ -134,3 +134,36 @@ def test_starlette_web_api_and_static_export(engine: AtlasEngine, tmp_path: Path
 
     assert (out_dir / "data" / "city_2704302.json").exists()
     assert (out_dir / "data" / "live_3109006.json").exists()
+
+
+def test_eco_wbs_1_4_wave1_regressions() -> None:
+    from importlib import resources
+
+    static_dir = Path(str(resources.files("atlas_risco").joinpath("web").joinpath("static")))
+    index_html = (static_dir / "index.html").read_text(encoding="utf-8")
+    styles_css = (static_dir / "styles.css").read_text(encoding="utf-8")
+    app_js = (static_dir / "app.js").read_text(encoding="utf-8")
+    manifest = json.loads((static_dir / "manifest.webmanifest").read_text(encoding="utf-8"))
+
+    assert "fonts.googleapis.com" not in index_html
+    assert "fonts.gstatic.com" not in index_html
+    assert '"IBM Plex' not in styles_css
+    assert 'href="tel:199"' in index_html
+    assert 'href="tel:193"' in index_html
+    assert 'href="tel:192"' in index_html
+    assert 'id="mobile-legend-toggle"' in index_html
+    assert manifest["id"] == "/atlas-risco-br/"
+
+    for dict_name in (
+        "PRECISION_LABELS",
+        "RISK_TIER_LABELS",
+        "HAZARD_LABELS",
+        "DYNAMIC_STATE_LABELS",
+        "FACILITY_LABELS",
+        "SEVERITY_LABELS",
+    ):
+        assert dict_name in app_js
+
+    assert "5.570" not in app_js
+    assert "emergency-banner" in app_js
+    assert 'href="tel:199"' in app_js

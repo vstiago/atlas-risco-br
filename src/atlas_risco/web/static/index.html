@@ -52,9 +52,6 @@
   }
   </script>
 
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <link href="/static/styles.css" rel="stylesheet" />
 </head>
@@ -64,7 +61,7 @@
       <div class="brand-mark" aria-hidden="true">AR</div>
       <div>
         <h1 class="brand-title">Atlas Risco BR</h1>
-        <p class="brand-sub" id="snapshot-label">GeoParquet 1.1 + DuckDB · Carregando...</p>
+        <p class="brand-sub" id="snapshot-label">Mapa de chuvas, enchentes e deslizamentos no Brasil</p>
       </div>
     </div>
 
@@ -76,7 +73,7 @@
         <input
           id="search-input"
           type="text"
-          placeholder="Município (5.573), CEP ou lat, lon"
+          placeholder="Digite sua cidade ou CEP (ex.: 25620-000)"
           autocomplete="off"
         />
         <ul id="search-suggestions" class="search-suggestions" role="listbox" hidden></ul>
@@ -135,7 +132,17 @@
           </p>
         </div>
 
-        <div class="legend-card" aria-label="Legenda cartográfica">
+        <button
+          type="button"
+          class="mobile-legend-toggle"
+          id="mobile-legend-toggle"
+          aria-expanded="false"
+          aria-controls="legend-card"
+        >
+          Legenda
+        </button>
+
+        <div class="legend-card" id="legend-card" aria-label="Legenda cartográfica">
           <div class="legend-row"><span class="swatch swatch-alert"></span> Alerta Oficial (CEMADEN / INMET)</div>
           <div class="legend-row"><span class="swatch swatch-watch"></span> Atenção Pluviométrica (Chuva ≥ limiar)</div>
           <div class="legend-row"><span class="swatch swatch-landslide"></span> Deslizamento / Corrida (R3/R4/BATER)</div>
@@ -157,9 +164,9 @@
     <strong>AVISO DE SEGURANÇA DE VIDA:</strong>
     Ferramenta informativa não-oficial. A ausência de polígono mapeado NÃO garante ausência de risco.
     Em emergência ligue:
-    <span class="emg-pill">Defesa Civil 199</span>
-    <span class="emg-pill">Bombeiros 193</span>
-    <span class="emg-pill">SAMU 192</span>
+    <a class="emg-pill" href="tel:199">Defesa Civil 199</a>
+    <a class="emg-pill" href="tel:193">Bombeiros 193</a>
+    <a class="emg-pill" href="tel:192">SAMU 192</a>
     <span class="emg-tag">Defesa Civil Alerta (Cell Broadcast)</span>
   </footer>
 
