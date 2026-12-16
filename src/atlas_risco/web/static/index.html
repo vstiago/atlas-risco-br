@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Atlas Risco BR — Explorador Territorial de Risco Climático e Desastres</title>
-  <meta name="description" content="Motor local-first e Zero-PII de riscos climáticos e geohidrológicos nos 5.573 municípios do Brasil: áreas R3/R4, BATER, manchas de barragens SNISB/ANM, Censo 2022, escolas/UBS e alertas INMET/CEMADEN." />
+  <meta name="color-scheme" content="light dark" />
+  <title>Atlas Risco BR — Mapa de Chuvas, Enchentes e Deslizamentos</title>
+  <meta name="description" content="Mapa gratuito e privado de riscos de alagamento, deslizamento, barragens e alertas de chuva nos 5.573 municípios do Brasil, com dados do CEMADEN, INMET, IBGE e Defesa Civil." />
   <meta name="theme-color" content="#156599" />
   <link rel="canonical" href="https://vstiago.github.io/atlas-risco-br/" />
   <link rel="alternate" type="text/plain" href="/static/llms.txt" title="LLMs Guide" />
@@ -18,25 +19,25 @@
   <meta property="og:locale" content="pt_BR" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://vstiago.github.io/atlas-risco-br/" />
-  <meta property="og:title" content="Atlas Risco BR — Explorador Territorial de Risco Climático e Desastres" />
-  <meta property="og:description" content="Motor local-first e Zero-PII de riscos climáticos e geohidrológicos nos 5.573 municípios do Brasil: áreas R3/R4, BATER, barragens SNISB/ANM, Censo 2022, escolas/UBS e alertas INMET/CEMADEN." />
+  <meta property="og:title" content="Atlas Risco BR — Mapa de Chuvas, Enchentes e Deslizamentos" />
+  <meta property="og:description" content="Consulte áreas mapeadas de enchente, deslizamento, barragens e alertas em tempo real nos 5.573 municípios do Brasil, direto no seu navegador." />
   <meta property="og:image" content="https://vstiago.github.io/atlas-risco-br/og-image.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="Atlas Risco BR — Explorador territorial de risco climático e desastres nos 5.573 municípios do Brasil (PMTiles, DuckDB-Wasm, Zero-PII e MCP)" />
+  <meta property="og:image:alt" content="Atlas Risco BR — Mapa interativo de chuvas, enchentes e deslizamentos nos 5.573 municípios do Brasil" />
 
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Atlas Risco BR — Explorador Territorial de Risco Climático e Desastres" />
-  <meta name="twitter:description" content="Explorador local-first e Zero-PII nos 5.573 municípios do Brasil: áreas R3/R4, BATER, barragens SNISB/ANM, escolas/UBS e alertas INMET/CEMADEN." />
+  <meta name="twitter:title" content="Atlas Risco BR — Mapa de Chuvas, Enchentes e Deslizamentos" />
+  <meta name="twitter:description" content="Consulte áreas mapeadas de enchente, deslizamento, barragens e alertas de chuva nos 5.573 municípios do Brasil direto no navegador." />
   <meta name="twitter:image" content="https://vstiago.github.io/atlas-risco-br/og-image.png" />
-  <meta name="twitter:image:alt" content="Atlas Risco BR — Explorador territorial de risco climático e desastres nos 5.573 municípios do Brasil" />
+  <meta name="twitter:image:alt" content="Atlas Risco BR — Mapa interativo de chuvas e risco climático no Brasil" />
 
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "WebApplication",
     "name": "Atlas Risco BR",
-    "description": "Explorador territorial open-source, local-first e Zero-PII de riscos climáticos e de desastres nos 5.573 municípios do Brasil (GeoParquet 1.1, PMTiles v3, DuckDB-Wasm, alertas INMET/CEMADEN e servidor MCP v2).",
+    "description": "Mapa interativo gratuito e privado de chuvas, enchentes, deslizamentos, barragens e alertas INMET/CEMADEN nos 5.573 municípios do Brasil.",
     "url": "https://vstiago.github.io/atlas-risco-br/",
     "codeRepository": "https://github.com/vstiago/atlas-risco-br",
     "applicationCategory": "UtilitiesApplication",
@@ -52,6 +53,16 @@
   }
   </script>
 
+  <script>
+    (function () {
+      try {
+        var t = window.localStorage.getItem("ecobr:theme");
+        if (t === "light" || t === "dark") {
+          document.documentElement.setAttribute("data-theme", t);
+        }
+      } catch (_) {}
+    })();
+  </script>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
   <link href="/static/styles.css" rel="stylesheet" />
 </head>
@@ -65,7 +76,23 @@
       </div>
     </div>
 
-    <nav class="city-switcher" id="city-switcher" aria-label="Municípios piloto"></nav>
+    <div class="topbar-nav-group">
+      <details class="eco-switcher" id="eco-switcher">
+        <summary class="eco-switcher-btn" aria-expanded="false" aria-label="Navegar entre portais do Ecossistema BR">Ecossistema BR ▾</summary>
+        <nav class="eco-switcher-menu" aria-label="Portais do Ecossistema BR">
+          <a class="eco-switcher-link" href="https://vstiago.github.io/">Início (Hub)</a>
+          <a class="eco-switcher-link" href="https://vstiago.github.io/direitos-br/">Direitos &amp; INSS</a>
+          <a class="eco-switcher-link" href="https://vstiago.github.io/mei-br/">MEI &amp; Negócios</a>
+          <a class="eco-switcher-link" href="https://vstiago.github.io/estudante-br/">Estudantes</a>
+          <a class="eco-switcher-link" href="https://vstiago.github.io/atlas-risco-br/" aria-current="page">Mapa de Risco</a>
+        </nav>
+      </details>
+
+      <nav class="city-switcher" id="city-switcher" aria-label="Selecionar região ou cidade exemplo">
+        <label class="sr-only" for="city-select">Selecionar região ou cidade</label>
+        <select id="city-select" class="city-select"></select>
+      </nav>
+    </div>
 
     <form class="search-form" id="search-form" role="search">
       <label class="sr-only" for="search-input">Buscar município, CEP ou coordenadas</label>
@@ -80,16 +107,26 @@
       </div>
       <button id="search-btn" type="submit">Verificar</button>
     </form>
+
+    <div class="topbar-utils">
+      <button type="button" class="util-btn" id="btn-theme-toggle" title="Alternar tema claro ou escuro">Tema: Auto</button>
+      <button type="button" class="util-btn" id="btn-about-data">Sobre os dados</button>
+    </div>
   </header>
 
-  <main class="workspace">
+  <nav class="mobile-view-tabs" aria-label="Alternar entre mapa e relatório">
+    <button type="button" class="mobile-tab is-active" id="tab-mobile-map" aria-pressed="true">Mapa</button>
+    <button type="button" class="mobile-tab" id="tab-mobile-report" aria-pressed="false">Relatório</button>
+  </nav>
+
+  <main class="workspace" id="workspace" data-mobile-view="map">
     <section class="map-stage" aria-label="Mapa interativo de risco">
       <div id="map" class="map-canvas"></div>
 
       <div class="map-overlay-top" id="layer-controls">
         <label class="layer-chip">
           <input type="checkbox" id="layer-hazards" checked />
-          <span>Setores &amp; Suscetibilidade</span>
+          <span>Áreas de risco</span>
         </label>
         <label class="layer-chip">
           <input type="checkbox" id="layer-dams" checked />
@@ -112,43 +149,76 @@
       <div class="map-overlay-bottom">
         <div class="rain-sim-card" id="rain-sim-panel">
           <div class="rain-sim-header">
-            <label for="rain-sim-slider">Gatilho Pluviométrico (24h)</label>
-            <span class="sim-badge" id="sim-badge">TEMPO REAL</span>
+            <label for="rain-sim-slider">Simular Chuva (24h)</label>
+            <div class="rain-sim-header-actions">
+              <span class="sim-badge" id="sim-badge">TEMPO REAL</span>
+              <button
+                type="button"
+                id="rain-sim-toggle"
+                class="btn-ghost rain-sim-toggle"
+                aria-expanded="true"
+                aria-controls="rain-sim-body"
+              >
+                Ocultar
+              </button>
+            </div>
           </div>
-          <div class="rain-sim-controls">
-            <input
-              id="rain-sim-slider"
-              type="range"
-              min="0"
-              max="150"
-              step="5"
-              value="0"
-            />
-            <span class="mono-val" id="rain-sim-value">Agora</span>
-            <button type="button" id="rain-sim-reset" class="btn-ghost" hidden>Voltar ao real</button>
+          <div id="rain-sim-body">
+            <div class="rain-sim-controls">
+              <input
+                id="rain-sim-slider"
+                type="range"
+                min="0"
+                max="150"
+                step="5"
+                value="0"
+              />
+              <span class="mono-val" id="rain-sim-value">Agora</span>
+              <button type="button" id="rain-sim-reset" class="btn-ghost" hidden>Voltar ao real</button>
+            </div>
+            <p class="rain-sim-note">
+              Arraste para testar cenários de chuva forte em encostas e áreas de alagamento.
+            </p>
           </div>
-          <p class="rain-sim-note">
-            Arraste para simular acumulado de chuva em encostas/planícies. Subsidência (Maceió) e ZAS de barragens permanecem estruturais.
-          </p>
         </div>
 
-        <button
-          type="button"
-          class="mobile-legend-toggle"
-          id="mobile-legend-toggle"
-          aria-expanded="false"
-          aria-controls="legend-card"
-        >
-          Legenda
-        </button>
+        <div class="mobile-overlay-toggles">
+          <button
+            type="button"
+            class="mobile-pill-toggle"
+            id="mobile-layers-toggle"
+            aria-expanded="false"
+            aria-controls="layer-controls"
+          >
+            Camadas
+          </button>
+          <button
+            type="button"
+            class="mobile-pill-toggle"
+            id="mobile-rain-toggle"
+            aria-expanded="false"
+            aria-controls="rain-sim-panel"
+          >
+            Simular chuva
+          </button>
+          <button
+            type="button"
+            class="mobile-legend-toggle"
+            id="mobile-legend-toggle"
+            aria-expanded="false"
+            aria-controls="legend-card"
+          >
+            Legenda
+          </button>
+        </div>
 
         <div class="legend-card" id="legend-card" aria-label="Legenda cartográfica">
           <div class="legend-row"><span class="swatch swatch-alert"></span> Alerta Oficial (CEMADEN / INMET)</div>
           <div class="legend-row"><span class="swatch swatch-watch"></span> Atenção Pluviométrica (Chuva ≥ limiar)</div>
-          <div class="legend-row"><span class="swatch swatch-landslide"></span> Deslizamento / Corrida (R3/R4/BATER)</div>
-          <div class="legend-row"><span class="swatch swatch-flood"></span> Inundação / Enxurrada / Corredor ANA</div>
-          <div class="legend-row"><span class="swatch swatch-subsidence"></span> Subsidência / Colapso (Maceió)</div>
-          <div class="legend-row"><span class="swatch swatch-dam"></span> Mancha de Barragem ZAS/ZSS (ANM)</div>
+          <div class="legend-row"><span class="swatch swatch-landslide"></span> Deslizamento / Encosta (R3/R4)</div>
+          <div class="legend-row"><span class="swatch swatch-flood"></span> Inundação / Enxurrada / Rios</div>
+          <div class="legend-row"><span class="swatch swatch-subsidence"></span> Afundamento / Erosão (Maceió)</div>
+          <div class="legend-row"><span class="swatch swatch-dam"></span> Área de Barragem (ANM/SNISB)</div>
         </div>
       </div>
     </section>
@@ -162,13 +232,35 @@
 
   <footer class="safety-footer" id="safety-footer" role="contentinfo">
     <strong>AVISO DE SEGURANÇA DE VIDA:</strong>
-    Ferramenta informativa não-oficial. A ausência de polígono mapeado NÃO garante ausência de risco.
+    Ferramenta informativa não-oficial. A ausência de área marcada no mapa NÃO garante ausência de risco.
     Em emergência ligue:
     <a class="emg-pill" href="tel:199">Defesa Civil 199</a>
     <a class="emg-pill" href="tel:193">Bombeiros 193</a>
     <a class="emg-pill" href="tel:192">SAMU 192</a>
     <span class="emg-tag">Defesa Civil Alerta (Cell Broadcast)</span>
   </footer>
+
+  <dialog id="about-data-modal" class="about-modal" aria-labelledby="about-data-title">
+    <div class="about-modal-inner">
+      <div class="about-modal-head">
+        <h2 id="about-data-title">Sobre os dados e privacidade</h2>
+        <button type="button" class="btn-ghost" id="btn-close-about">Fechar</button>
+      </div>
+      <p>
+        Sua consulta por CEP, cidade ou ponto no mapa é processada no seu navegador sem cadastro e
+        sem salvar seu endereço.
+      </p>
+      <ul>
+        <li><strong>Áreas de risco:</strong> mapeamentos públicos de enchente, deslizamento, erosão e áreas de barragens (CPRM/SGB, BATER, ANA e SNISB/ANM).</li>
+        <li><strong>Tempo real:</strong> alertas oficiais do INMET, avisos e pluviômetros do CEMADEN e previsões abertas de chuva.</li>
+        <li><strong>População e serviços:</strong> Censo 2022 (IBGE), escolas (INEP) e unidades de saúde (CNES), além de tendências climáticas do AdaptaBrasil (MCTI).</li>
+        <li><strong>Segurança:</strong> este site é educativo e preventivo. Em risco imediato, ligue 199 (Defesa Civil) ou 193 (Bombeiros).</li>
+      </ul>
+      <p class="caveat-box" style="margin-top:10px;">
+        Arquitetura, APIs abertas e documentação do ecossistema em <a href="https://vstiago.github.io/dev/">vstiago.github.io/dev</a>.
+      </p>
+    </div>
+  </dialog>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js"></script>

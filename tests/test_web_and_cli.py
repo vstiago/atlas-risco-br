@@ -197,3 +197,233 @@ def test_eco_wbs_1_4_wave1_regressions() -> None:
     assert "display: grid;" in styles_css
     assert ">Agora</span>" in index_html
     assert 'simVal.textContent = "Agora"' in app_js
+
+
+def test_eco_wbs_2_5_wave2_regressions() -> None:
+    from importlib import resources
+
+    static_dir = Path(str(resources.files("atlas_risco").joinpath("web").joinpath("static")))
+    index_html = (static_dir / "index.html").read_text(encoding="utf-8")
+    styles_css = (static_dir / "styles.css").read_text(encoding="utf-8")
+    app_js = (static_dir / "app.js").read_text(encoding="utf-8")
+
+    # Unified ecobr:theme without external font CDNs
+    assert 'content="light dark"' in index_html
+    assert "ecobr:theme" in index_html
+    assert "ecobr:theme" in app_js
+    assert ':root[data-theme="dark"]' in styles_css
+    assert "prefers-color-scheme: dark" in styles_css
+    assert "tiles.openfreemap.org/styles/dark" in app_js
+    assert "tiles.openfreemap.org/styles/positron" in app_js
+
+    # Compact topbar controls, ecosystem switcher (same tab), and about-data dialog
+    for required_id in (
+        'id="eco-switcher"',
+        'id="city-select"',
+        'id="btn-theme-toggle"',
+        'id="btn-about-data"',
+        'id="about-data-modal"',
+        'id="tab-mobile-map"',
+        'id="tab-mobile-report"',
+        'id="mobile-layers-toggle"',
+        'id="mobile-rain-toggle"',
+        'id="mobile-legend-toggle"',
+        'id="rain-sim-toggle"',
+        'id="rain-sim-body"',
+    ):
+        assert required_id in index_html
+
+    assert "Ecossistema BR ▾" in index_html
+    assert '<nav class="eco-switcher-menu"' in index_html
+    assert 'role="menu"' not in index_html
+    assert 'role="menuitem"' not in index_html
+    assert "https://vstiago.github.io/dev/" in index_html
+
+    sibling_links = re.findall(r'<a[^>]*href="https://vstiago\.github\.io/[^"]*"[^>]*>', index_html)
+    assert len(sibling_links) >= 6
+    for link in sibling_links:
+        assert 'target="_blank"' not in link
+
+    # Inspector risk semaphore, keyboard fly-to, non-mutating city list, dark map controls, and print reset
+    assert "risk-semaphore" in app_js
+    assert "tech-details" in app_js
+    assert 'tabindex="0" role="button"' in app_js
+    assert "state.bootstrap.cities.push" not in app_js
+    assert ".city-pill.brazil-pill" not in styles_css
+    assert ".maplibregl-ctrl-group" in styles_css
+    assert ".about-modal a" in styles_css
+    assert "@media print" in styles_css
+    print_section = styles_css.split("@media print", 1)[1]
+    assert ':root:not([data-theme="light"])' in print_section
+    media_1180 = styles_css.split("@media (max-width: 1180px)", 1)[1].split(
+        "@media (max-width: 960px)", 1
+    )[0]
+    assert ".search-input-wrap" in media_1180 and "min-width: 0;" in media_1180
+    assert "font-variant-numeric: tabular-nums" in styles_css
+    assert "offline_mode" in app_js and "liveLoading" in app_js
+    assert 'data-mobile-view="map"' in index_html
+    inline_scripts = [
+        m.group(2)
+        for m in re.finditer(r"<script([^>]*)>(.*?)</script>", index_html, flags=re.DOTALL)
+        if "application/ld+json" not in m.group(1) and m.group(2).strip()
+    ]
+    for blk in inline_scripts:
+        assert "/static/" not in blk
+
+    import shutil
+    import subprocess
+
+    node_bin = shutil.which("node")
+    if node_bin is not None:
+        harness = """
+const fs = require("node:fs");
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+
+const appCode = fs.readFileSync(process.argv[1], "utf8");
+const elements = {};
+function makeEl(id) {
+  const listeners = {};
+  const attrs = {};
+  const clsSet = new Set();
+  return {
+    id,
+    value: "",
+    textContent: "",
+    innerHTML: "",
+    hidden: false,
+    open: false,
+    children: [],
+    dataset: {},
+    style: {},
+    classList: {
+      toggle(c, f) {
+        if (f === undefined) {
+          if (clsSet.has(c)) clsSet.delete(c);
+          else clsSet.add(c);
+        } else if (f) clsSet.add(c);
+        else clsSet.delete(c);
+      },
+      add(c) { clsSet.add(c); },
+      remove(c) { clsSet.delete(c); },
+      contains(c) { return clsSet.has(c); },
+    },
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return attrs[k] ?? null; },
+    removeAttribute(k) { delete attrs[k]; },
+    addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+    dispatch(ev, o) { (listeners[ev] || []).forEach((fn) => fn(o || {})); },
+    querySelectorAll() { return []; },
+    querySelector() { return null; },
+    closest() { return null; },
+    contains() { return false; },
+    focus() {},
+  };
+}
+
+const sandbox = {
+  window: {
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+    addEventListener: () => {},
+    requestAnimationFrame: (cb) => cb(),
+    location: { href: "https://vstiago.github.io/atlas-risco-br/" },
+  },
+  document: {
+    documentElement: makeEl("html"),
+    getElementById(id) { return (elements[id] = elements[id] || makeEl(id)); },
+    createElement(tag) { return makeEl(tag); },
+    querySelectorAll() { return []; },
+    addEventListener() {},
+  },
+  URLSearchParams,
+  URL,
+  console,
+  Set,
+  Map,
+  RegExp,
+  Math,
+  Array,
+  Object,
+  String,
+  Boolean,
+  Number,
+  Date,
+  JSON,
+};
+sandbox.window.document = sandbox.document;
+const strippedCode = appCode.replace(/\\nbootstrap\\(\\)\\.catch[\\s\\S]*$/, "\\n");
+assert.notEqual(strippedCode, appCode, "Expected bootstrap() footer in app.js");
+const ctx = vm.runInNewContext(
+  strippedCode + "\\n;({ state, renderInspector, setupUiChrome })",
+  sandbox,
+);
+
+ctx.state.cityBundle = {
+  profile: {
+    code_muni: 3303906,
+    name_muni: "Petrópolis",
+    uf: "RJ",
+    hazard_polygon_count: 12,
+    coverage_caveat: "ok",
+  },
+  exposure: { facilities_inside_risk_areas: [], facilities_within_250m_buffer: [] },
+  history: { disaster_events_total: 0 },
+};
+ctx.state.simRainMm = null;
+
+// 1. Async live loading shows neutral status instead of flashing Offline
+ctx.state.liveLoading = true;
+ctx.state.liveBundle = null;
+ctx.renderInspector();
+const outEl = elements["inspector-content"];
+assert.ok(outEl.innerHTML.includes("Atualizando alertas..."));
+assert.ok(!outEl.innerHTML.includes("Dados ao Vivo Indisponíveis"));
+
+// 2. Explicit offline_mode surfaces Dados ao Vivo Indisponíveis instead of green Estável
+ctx.state.liveLoading = false;
+ctx.state.liveBundle = {
+  alerts: { offline_mode: true, active_alerts: [], rain_conditions: { effective_24h_mm: 0 } },
+};
+ctx.renderInspector();
+assert.ok(outEl.innerHTML.includes("Dados ao Vivo Indisponíveis"));
+assert.ok(!outEl.innerHTML.includes("Sem Alerta Ativo"));
+
+// 3. 3h and 72h rain thresholds trigger Monitoramento Preventivo
+ctx.state.liveBundle = {
+  alerts: {
+    offline_mode: false,
+    active_alerts: [],
+    rain_conditions: { effective_24h_mm: 5, effective_3h_mm: 21, effective_72h_mm: 20 },
+  },
+};
+ctx.renderInspector();
+assert.ok(outEl.innerHTML.includes("Limiar de chuva"));
+
+ctx.state.liveBundle = {
+  alerts: {
+    offline_mode: false,
+    active_alerts: [],
+    rain_conditions: { effective_24h_mm: 5, effective_3h_mm: 5, effective_72h_mm: 85 },
+  },
+};
+ctx.renderInspector();
+assert.ok(outEl.innerHTML.includes("Limiar de chuva"));
+
+// 4. Desktop collapse followed by mobile rain toggle opens un-collapsed panel
+ctx.setupUiChrome();
+elements["rain-sim-toggle"].dispatch("click");
+assert.equal(elements["rain-sim-body"].hidden, true);
+assert.equal(elements["rain-sim-panel"].classList.contains("is-collapsed"), true);
+elements["mobile-rain-toggle"].dispatch("click");
+assert.equal(elements["rain-sim-panel"].classList.contains("is-open"), true);
+assert.equal(elements["rain-sim-body"].hidden, false);
+assert.equal(elements["rain-sim-panel"].classList.contains("is-collapsed"), false);
+"""
+        proc = subprocess.run(
+            [node_bin, "-e", harness, str(static_dir / "app.js")],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert proc.returncode == 0
