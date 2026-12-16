@@ -102,6 +102,25 @@ function roundRect(ctx, x, y, w, h, r, fill, stroke, lineWidth = 2) {
   }
 }
 
+export function stripOpaqueShareFragmentToken(rawUrl) {
+  const str = String(rawUrl || "");
+  const hashIdx = str.indexOf("#");
+  if (hashIdx === -1) return str;
+  const beforeHash = str.slice(0, hashIdx);
+  const hashPart = str
+    .slice(hashIdx + 1)
+    .replace(/(^|&)s=([A-Za-z0-9_-]+)(?=&|$)/g, (match, prefix, token) => {
+      if (
+        /^[0-9-]+$/.test(token) ||
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token)
+      ) {
+        return match;
+      }
+      return `${prefix}s=`;
+    });
+  return `${beforeHash}#${hashPart}`;
+}
+
 export function buildSafeCardPayload({
   siteId = "direitos",
   appName = "",
@@ -123,7 +142,7 @@ export function buildSafeCardPayload({
   const safeLegal = cleanLine(legalBasis, 110);
   const base = defaultBaseUrl || pal.defaultBaseUrl;
 
-  const urlForPiiCheck = String(shareUrl || "").replace(/([#&]s=)[A-Za-z0-9_-]+/g, "$1");
+  const urlForPiiCheck = stripOpaqueShareFragmentToken(shareUrl);
   const piiReason = containsPiiInInput({
     title: safeTitle,
     category: safeCategory,

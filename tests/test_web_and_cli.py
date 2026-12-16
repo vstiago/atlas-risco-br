@@ -541,6 +541,7 @@ import { buildSafeCardPayload, CARD_PALETTES } from "./vendor/ecobr/share-card.j
 
 assert.equal(CARD_PALETTES.atlas.accent, "#156599");
 assert.equal(containsPiiInInput({ lat: -23.55051990123, lng: -46.63330800123456 }), null);
+assert.equal(containsPiiInInput({ lat: "-23.55051990123", lng: "-46.63330800123456" }), null);
 const cardRes = buildSafeCardPayload({
   siteId: "atlas",
   appName: "atlas-risco-br",
@@ -561,6 +562,16 @@ assert.ok(cardRes.payload.legalBasis.includes("199"));
 assert.ok(cardRes.payload.legalBasis.includes("193"));
 assert.ok(cardRes.payload.legalBasis.includes("192"));
 assert.ok(encodeQrMatrix(cardRes.payload.qrUrl).size >= 21);
+assert.equal(
+  buildSafeCardPayload({
+    siteId: "atlas",
+    appName: "atlas-risco-br",
+    slug: "",
+    title: "Petrópolis/RJ (IBGE 3303906)",
+    shareUrl: "https://vstiago.github.io/atlas-risco-br/?a=1&s=12345678900",
+  }).ok,
+  false,
+);
 console.log(JSON.stringify({ ok: true }));
 """
         esm_proc = subprocess.run(

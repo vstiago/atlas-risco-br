@@ -162,9 +162,9 @@ export const PII_VALUE_PATTERNS = Object.freeze([
   ["Chave NF-e (44 dígitos)", /(?<!\d)\d{44}(?!\d)/],
   ["CEP formatado", /(?<!\d)\d{5}-\d{3}(?!\d)/],
   ["Telefone/celular", /(?<!\d)(?:\+55\s*)?\(?\d{2}\)?\s*9?\d{4}-\d{4}(?!\d)/],
-  ["Sequência de 14 dígitos", /(?<!\d)\d{14}(?!\d)/],
-  ["Inscrição ENEM (12 dígitos)", /\b2\d{11}\b/],
-  ["Sequência de 11 dígitos", /(?<!\d)\d{11}(?!\d)/],
+  ["Sequência de 14 dígitos", /(?<!\d)(?<!\d\.)\d{14}(?!\d)/],
+  ["Inscrição ENEM (12 dígitos)", /(?<!\d\.)\b2\d{11}\b/],
+  ["Sequência de 11 dígitos", /(?<!\d)(?<!\d\.)\d{11}(?!\d)/],
   ["Chave Pix aleatória (UUID)", /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i],
   ["E-mail", /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/],
   ["RG formatado", /\b\d{1,2}\.\d{3}\.\d{3}-[\dxX]\b/],
@@ -187,6 +187,7 @@ export function containsPiiValue(text, { ignoreLabels = [] } = {}) {
 export function detectPII(value, opts = {}) {
   const hits = [];
   if (value === null || value === undefined) return hits;
+  if (typeof value === "number" && !Number.isInteger(value)) return hits;
   const str = String(value);
   const ignore = new Set(opts?.ignoreLabels || []);
   for (const [label, regex] of PII_VALUE_PATTERNS) {
