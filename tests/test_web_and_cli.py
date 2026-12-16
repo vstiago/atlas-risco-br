@@ -228,17 +228,31 @@ def test_eco_wbs_2_5_wave2_regressions() -> None:
         'id="mobile-layers-toggle"',
         'id="mobile-rain-toggle"',
         'id="mobile-legend-toggle"',
+        'id="rain-sim-toggle"',
+        'id="rain-sim-body"',
     ):
         assert required_id in index_html
 
+    assert "Ecossistema BR ▾" in index_html
+    assert '<nav class="eco-switcher-menu"' in index_html
+    assert 'role="menu"' not in index_html
+    assert 'role="menuitem"' not in index_html
+    assert "https://vstiago.github.io/dev/" in index_html
+
     sibling_links = re.findall(r'<a[^>]*href="https://vstiago\.github\.io/[^"]*"[^>]*>', index_html)
-    assert len(sibling_links) >= 5
+    assert len(sibling_links) >= 6
     for link in sibling_links:
         assert 'target="_blank"' not in link
 
-    # Inspector risk semaphore, plain-language climate trend card, and zero /static/ inside inline JS
+    # Inspector risk semaphore, keyboard fly-to, non-mutating city list, dark map controls, and print reset
     assert "risk-semaphore" in app_js
     assert "tech-details" in app_js
+    assert 'tabindex="0" role="button"' in app_js
+    assert "state.bootstrap.cities.push" not in app_js
+    assert ".city-pill.brazil-pill" not in styles_css
+    assert ".maplibregl-ctrl-group" in styles_css
+    assert "@media print" in styles_css
+    assert "font-variant-numeric: tabular-nums" in styles_css
     assert 'data-mobile-view="map"' in index_html
     inline_scripts = [
         m.group(2)

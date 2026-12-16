@@ -84,6 +84,7 @@ const state = {
   isNationalView: false,
   bootstrap: null,
   currentCodeMuni: null,
+  pendingCityLabel: null,
   cityBundle: null,
   liveBundle: null,
   nationalLive: null,
@@ -99,6 +100,8 @@ const state = {
   suggestTimer: null,
   pmtilesRegistered: false,
 };
+
+let setMobileView = () => {};
 
 const THEME_STORAGE_KEY = "ecobr:theme";
 const THEME_MODES = ["auto", "light", "dark"];
@@ -172,7 +175,7 @@ function initThemeManager() {
   if (btn && !btn.dataset.bound) {
     btn.dataset.bound = "1";
     btn.addEventListener("click", () => {
-      const idx = THEME_MODES.indexOf(readStoredThemeMode());
+      const idx = THEME_MODES.indexOf(currentMode);
       currentMode = THEME_MODES[(idx + 1) % THEME_MODES.length];
       applyThemeMode(currentMode, true);
     });
@@ -180,14 +183,16 @@ function initThemeManager() {
 
   window.addEventListener("storage", (ev) => {
     if (ev.key === THEME_STORAGE_KEY || ev.key === null) {
-      applyThemeMode(readStoredThemeMode(), false);
+      currentMode = readStoredThemeMode();
+      applyThemeMode(currentMode, false);
     }
   });
   window.addEventListener("pageshow", () => {
-    applyThemeMode(readStoredThemeMode(), false);
+    currentMode = readStoredThemeMode();
+    applyThemeMode(currentMode, false);
   });
   window.matchMedia?.("(prefers-color-scheme: dark)")?.addEventListener("change", () => {
-    if (readStoredThemeMode() === "auto") {
+    if (currentMode === "auto") {
       syncMapThemeStyle();
     }
   });
@@ -355,10 +360,15 @@ function renderCitySwitcher() {
   }
 
   if (!state.isNationalView && state.currentCodeMuni && !seenCodes.has(Number(state.currentCodeMuni))) {
-    const prof = state.cityBundle?.profile;
+    const prof =
+      Number(state.cityBundle?.profile?.code_muni) === Number(state.currentCodeMuni)
+        ? state.cityBundle.profile
+        : null;
     const extraOpt = document.createElement("option");
     extraOpt.value = String(state.currentCodeMuni);
-    extraOpt.textContent = prof?.name_muni ? `${prof.name_muni}/${prof.uf}` : `Município ${state.currentCodeMuni}`;
+    extraOpt.textContent = prof?.name_muni
+      ? `${prof.name_muni}/${prof.uf}`
+      : state.pendingCityLabel || `Município ${state.currentCodeMuni}`;
     opts.push(extraOpt);
   }
 
@@ -482,22 +492,41 @@ function renderInspector() {
     mobileReportTab.textContent = alerts.length > 0 ? `Relatório (${alerts.length})` : "Relatório";
   }
 
-  const eff24Display =
-    state.simRainMm !== null
-      ? `${state.simRainMm} mm (Simulado)`
-      : `${rain?.effective_24h_mm ?? 0} mm`;
-
   const simActive = state.simRainMm !== null;
-  const alertSectionCls = alerts.length > 0 ? "panel-section highlight-danger" : simActive && state.simRainMm >= 30 ? "panel-section highlight-warn" : "panel-section";
+  const eff24Val = simActive ? state.simRainMm : (rain?.effective_24h_mm ?? 0);
+  const eff72Val = simActive
+    ? Math.max(state.simRainMm, rain?.effective_72h_mm ?? 0)
+    : (rain?.effective_72h_mm ?? 0);
+  const eff3Val = simActive ? state.simRainMm * 0.35 : (rain?.effective_3h_mm ?? 0);
+  const eff24Display = simActive ? `${state.simRainMm} mm (Simulado)` : `${eff24Val} mm`;
+
+  const rainWatch = eff24Val >= 30 || eff72Val >= 80 || eff3Val >= 20;
+  const alertSectionCls =
+    alerts.length > 0
+      ? "panel-section highlight-danger"
+      : rainWatch
+      ? "panel-section highlight-warn"
+      : "panel-section";
 
   let html = "";
 
   const pointHighRisk = Boolean(state.selectedPointReport?.in_mapped_high_risk_area);
-  const rainWatch = (simActive ? state.simRainMm : (rain?.effective_24h_mm ?? 0)) >= 30;
-  const semLevel = alerts.length > 0 || pointHighRisk ? "danger" : rainWatch ? "warn" : "ok";
+  const pointAnyHit = (state.selectedPointReport?.structural_hazards || []).length > 0;
+  const liveUnavailable = !live && !simActive;
+  const liveStale = Boolean(rain?.cemaden_is_stale) && !simActive;
+  const semLevel =
+    alerts.length > 0 || pointHighRisk
+      ? "danger"
+      : rainWatch || pointAnyHit || liveUnavailable || liveStale
+      ? "warn"
+      : "ok";
   const semTitle =
     semLevel === "danger"
       ? "Atenção Redobrada"
+      : liveUnavailable
+      ? "Dados ao Vivo Indisponíveis"
+      : liveStale && !rainWatch && !pointAnyHit
+      ? "Feed em Atualização"
       : semLevel === "warn"
       ? "Monitoramento Preventivo"
       : "Sem Alerta Ativo";
@@ -507,7 +536,13 @@ function renderInspector() {
       : pointHighRisk
       ? "Área mapeada"
       : rainWatch
-      ? "Chuva ≥ 30 mm"
+      ? "Limiar de chuva"
+      : pointAnyHit
+      ? "Ponto próximo"
+      : liveUnavailable
+      ? "Offline"
+      : liveStale
+      ? "Feed >6h"
       : "Estável";
 
   html += `
@@ -658,7 +693,7 @@ function renderInspector() {
               ${insideFacs
                 .slice(0, 8)
                 .map(
-                  (f) => `<li class="item-row clickable" data-fly-lon="${f.lon}" data-fly-lat="${f.lat}">
+                  (f) => `<li class="item-row clickable" tabindex="0" role="button" data-fly-lon="${f.lon}" data-fly-lat="${f.lat}">
                     <strong>[${escapeHtml(labelFrom(FACILITY_LABELS, f.facility_type))}]</strong> ${escapeHtml(f.name)}
                     ${f.highest_risk_tier ? `<span class="status-badge danger">${escapeHtml(labelFrom(RISK_TIER_LABELS, f.highest_risk_tier))}</span>` : ""}
                   </li>`
@@ -667,7 +702,7 @@ function renderInspector() {
               ${bufFacs
                 .slice(0, 4)
                 .map(
-                  (f) => `<li class="item-row clickable" data-fly-lon="${f.lon}" data-fly-lat="${f.lat}">
+                  (f) => `<li class="item-row clickable" tabindex="0" role="button" data-fly-lon="${f.lon}" data-fly-lat="${f.lat}">
                     <strong>[${escapeHtml(labelFrom(FACILITY_LABELS, f.facility_type))}]</strong> ${escapeHtml(f.name)}
                     <span class="status-badge warn">${f.distance_to_nearest_r3_r4_m} m</span>
                   </li>`
@@ -776,11 +811,20 @@ function renderInspector() {
   });
 
   el.querySelectorAll("[data-fly-lon]").forEach((node) => {
-    node.addEventListener("click", () => {
+    const flyToFacility = () => {
       const lon = parseFloat(node.getAttribute("data-fly-lon"));
       const lat = parseFloat(node.getAttribute("data-fly-lat"));
+      setMobileView("map");
+      state.map?.resize?.();
       if (state.map && Number.isFinite(lon) && Number.isFinite(lat)) {
         state.map.flyTo({ center: [lon, lat], zoom: 15 });
+      }
+    };
+    node.addEventListener("click", flyToFacility);
+    node.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        flyToFacility();
       }
     });
   });
@@ -890,6 +934,7 @@ function selectBrazilOverview() {
   state.currentCodeMuni = null;
   state.cityBundle = null;
   state.liveBundle = null;
+  state.pendingCityLabel = null;
   state.selectedPointReport = null;
   clearSuggestions();
   if (state.searchMarker) {
@@ -951,11 +996,14 @@ function synthesizeCityLiveFromNational(codeMuni) {
 
 const STATIC_PILOT_CODES = new Set([3303906, 4314902, 3550704, 2611606, 2704302, 3109006]);
 
-async function selectCity(codeMuni) {
+async function selectCity(codeMuni, labelHint = null) {
   const targetMuni = Number(codeMuni);
   const reqId = ++state.selectReqId;
   state.isNationalView = false;
   state.currentCodeMuni = targetMuni;
+  state.cityBundle = null;
+  state.liveBundle = null;
+  state.pendingCityLabel = labelHint;
   state.selectedPointReport = null;
   clearSuggestions();
   if (state.searchMarker) {
@@ -1007,16 +1055,10 @@ async function selectCity(codeMuni) {
 
   state.cityBundle = cityBundle;
   state.liveBundle = null;
+  state.pendingCityLabel = null;
 
   const prof = cityBundle.profile;
-  if (!state.bootstrap.cities.some((c) => Number(c.code_muni) === Number(prof.code_muni))) {
-    state.bootstrap.cities.push({
-      code_muni: prof.code_muni,
-      name_muni: prof.name_muni,
-      uf: prof.uf,
-    });
-    renderCitySwitcher();
-  }
+  renderCitySwitcher();
 
   if (state.mapReady && state.map) {
     state.map.stop();
@@ -1110,15 +1152,10 @@ async function handleQueryPoint(lon, lat, cepStr = null) {
           resolvedMuni &&
           !(report.coverage_caveat || "").includes("não integra o pacote vetorial");
         if (resolvedMuni && resolvedMuni !== state.currentCodeMuni && hasSubMuni) {
-          const already = state.bootstrap.cities.some((c) => c.code_muni === resolvedMuni);
-          if (!already) {
-            state.bootstrap.cities.push({
-              code_muni: resolvedMuni,
-              name_muni: report.resolved_location.name_muni,
-              uf: report.resolved_location.uf,
-            });
-          }
-          await selectCity(resolvedMuni);
+          const labelHint = report.resolved_location?.name_muni
+            ? `${report.resolved_location.name_muni}/${report.resolved_location.uf}`
+            : null;
+          await selectCity(resolvedMuni, labelHint);
         }
         if (state.searchMarker) state.searchMarker.remove();
         state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" })
@@ -1529,7 +1566,6 @@ function initMap() {
 
   map.on("error", (e) => {
     if (
-      !state.mapReady &&
       !state.fallbackApplied &&
       (e?.error?.message?.includes("openfreemap") || e?.sourceId === "openmaptiles")
     ) {
@@ -1604,7 +1640,11 @@ function setupUiChrome() {
   initThemeManager();
 
   const ecoSwitcher = document.getElementById("eco-switcher");
+  const ecoSummary = ecoSwitcher?.querySelector("summary");
   if (ecoSwitcher) {
+    ecoSwitcher.addEventListener("toggle", () => {
+      ecoSummary?.setAttribute("aria-expanded", ecoSwitcher.open ? "true" : "false");
+    });
     document.addEventListener("click", (ev) => {
       if (ecoSwitcher.open && !ecoSwitcher.contains(ev.target)) {
         ecoSwitcher.open = false;
@@ -1613,7 +1653,21 @@ function setupUiChrome() {
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape" && ecoSwitcher.open) {
         ecoSwitcher.open = false;
+        ecoSummary?.focus();
       }
+    });
+  }
+
+  const rainSimPanel = document.getElementById("rain-sim-panel");
+  const rainSimBody = document.getElementById("rain-sim-body");
+  const rainSimToggle = document.getElementById("rain-sim-toggle");
+  if (rainSimPanel && rainSimBody && rainSimToggle) {
+    rainSimToggle.addEventListener("click", () => {
+      const willCollapse = !rainSimBody.hidden;
+      rainSimBody.hidden = willCollapse;
+      rainSimPanel.classList.toggle("is-collapsed", willCollapse);
+      rainSimToggle.setAttribute("aria-expanded", String(!willCollapse));
+      rainSimToggle.textContent = willCollapse ? "Expandir" : "Ocultar";
     });
   }
 
@@ -1645,7 +1699,7 @@ function setupUiChrome() {
   const workspace = document.getElementById("workspace");
   const tabMap = document.getElementById("tab-mobile-map");
   const tabReport = document.getElementById("tab-mobile-report");
-  const setMobileView = (view) => {
+  setMobileView = (view) => {
     if (!workspace) return;
     workspace.setAttribute("data-mobile-view", view);
     if (tabMap) {
