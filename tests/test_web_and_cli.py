@@ -732,3 +732,160 @@ console.log(JSON.stringify({ ok: true }));
         )
         assert json.loads(vm_proc.stdout)["ok"] is True
 
+
+def test_eco_wbs_4_3_gis_self_host_export_and_sha256_gate(
+    engine: AtlasEngine,
+    pilot_data_dir: Path,
+    tmp_path: Path,
+    monkeypatch: object,
+) -> None:
+    import hashlib
+
+    import pytest
+    from ecobr_kit.audit import WebAuditConfig, audit_web_dir
+
+    import atlas_risco.web.exporter as exporter_mod
+
+    mp = monkeypatch
+    assert isinstance(mp, pytest.MonkeyPatch)
+
+    # 1. Default export preserves unpkg CDN for backwards compatibility & wheel size constraints
+    out_default = tmp_path / "site_default"
+    res_default = export_static_site(engine, out_dir=out_default, refresh_live=False)
+    assert res_default["vendored_gis_files"] == []
+    default_html = (out_default / "index.html").read_text(encoding="utf-8")
+    assert exporter_mod.VENDORED_GIS_FILES["pmtiles.js"][0] in default_html
+
+    # 2. Tampered / mismatched files fail atomically without leaving partial staged files
+    gis_dir = tmp_path / "vendor_gis"
+    gis_dir.mkdir(parents=True, exist_ok=True)
+    fixtures = {
+        "maplibre-gl.css": b"/* maplibre-gl mock css */\n.maplibregl-map{}\n",
+        "maplibre-gl.js": b"// maplibre-gl mock js\nwindow.maplibregl = {};\n",
+        "pmtiles.js": b"// pmtiles mock js\nwindow.pmtiles = {};\n",
+    }
+    for fname, content in fixtures.items():
+        (gis_dir / fname).write_bytes(content)
+
+    patched_partial_bad = dict(exporter_mod.VENDORED_GIS_FILES)
+    patched_partial_bad["maplibre-gl.css"] = (
+        patched_partial_bad["maplibre-gl.css"][0],
+        hashlib.sha256(fixtures["maplibre-gl.css"]).hexdigest(),
+    )
+    with mp.context() as partial_mp:
+        partial_mp.setattr(exporter_mod, "VENDORED_GIS_FILES", patched_partial_bad)
+        out_bad = tmp_path / "site_bad"
+        with pytest.raises(ValueError, match="SHA-256 inválido"):
+            export_static_site(engine, out_dir=out_bad, refresh_live=False, vendor_gis_dir=gis_dir)
+        assert not (out_bad / "vendor" / "gis").exists()
+
+    runner = CliRunner()
+    cli_fail = runner.invoke(
+        cli_main,
+        [
+            "--data-dir",
+            str(pilot_data_dir),
+            "export-web",
+            "--out-dir",
+            str(tmp_path / "site_cli_bad"),
+            "--vendor-gis-dir",
+            str(gis_dir),
+        ],
+    )
+    assert cli_fail.exit_code != 0
+
+    # Missing GIS file raises FileNotFoundError & fails CLI cleanly
+    missing_gis_dir = tmp_path / "vendor_gis_missing"
+    missing_gis_dir.mkdir(parents=True, exist_ok=True)
+    (missing_gis_dir / "maplibre-gl.css").write_bytes(fixtures["maplibre-gl.css"])
+    (missing_gis_dir / "maplibre-gl.js").write_bytes(fixtures["maplibre-gl.js"])
+    with pytest.raises(FileNotFoundError, match="pmtiles.js"):
+        export_static_site(engine, out_dir=tmp_path / "site_missing", vendor_gis_dir=missing_gis_dir)
+    cli_missing = runner.invoke(
+        cli_main,
+        [
+            "--data-dir",
+            str(pilot_data_dir),
+            "export-web",
+            "--out-dir",
+            str(tmp_path / "site_cli_missing"),
+            "--vendor-gis-dir",
+            str(missing_gis_dir),
+        ],
+    )
+    assert cli_missing.exit_code != 0
+
+    # 3. Real workflow pages.yml & ADR-001 must pin all 3 real SHA-256 digests + --vendor-gis-dir
+    repo_root = Path(__file__).resolve().parents[1]
+    adr_path = repo_root / "docs" / "ADR-001-gis-self-hosting.md"
+    assert adr_path.is_file()
+    pages_yml = (repo_root / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    assert "--vendor-gis-dir" in pages_yml
+    for _fname, (_url, real_sha) in exporter_mod.VENDORED_GIS_FILES.items():
+        assert real_sha in pages_yml
+
+    # 4. With valid SHA-256 digests, exporter & CLI self-host GIS files, keep ecobr assets, and pass strict CSP audit
+    patched_manifest = {
+        fname: (cdn_url, hashlib.sha256(fixtures[fname]).hexdigest())
+        for fname, (cdn_url, _sha) in exporter_mod.VENDORED_GIS_FILES.items()
+    }
+    mp.setattr(exporter_mod, "VENDORED_GIS_FILES", patched_manifest)
+
+    out_ok = tmp_path / "site_ok"
+    res_ok = export_static_site(engine, out_dir=out_ok, refresh_live=False, vendor_gis_dir=gis_dir)
+    assert res_ok["vendored_gis_files"] == ["maplibre-gl.css", "maplibre-gl.js", "pmtiles.js"]
+    for fname, content in fixtures.items():
+        staged = out_ok / "vendor" / "gis" / fname
+        assert staged.is_file()
+        assert staged.read_bytes() == content
+    assert (out_ok / "vendor" / "ecobr" / "tokens.css").is_file()
+
+    ok_html = (out_ok / "index.html").read_text(encoding="utf-8")
+    assert "unpkg.com" not in ok_html
+    assert "./vendor/gis/maplibre-gl.css" in ok_html
+    assert "./vendor/gis/maplibre-gl.js" in ok_html
+    assert "./vendor/gis/pmtiles.js" in ok_html
+    assert "https://cdn.jsdelivr.net" in ok_html
+    assert "  ;" not in ok_html and " ;" not in ok_html
+    assert "style-src 'self' 'unsafe-inline';" in ok_html
+
+    audit_errors = [
+        issue
+        for issue in audit_web_dir(
+            WebAuditConfig(
+                web_dir=out_ok,
+                check_manifest=True,
+                check_sw=False,
+                allow_unsafe_inline_scripts=False,
+                require_csp=True,
+                allowed_hosts=(
+                    "cdn.jsdelivr.net",
+                    "tiles.openfreemap.org",
+                    "tile.openstreetmap.org",
+                ),
+            )
+        )
+        if issue.level == "error"
+    ]
+    assert audit_errors == []
+
+    # Happy path via Click CLI (`risco export-web --vendor-gis-dir ...`)
+    out_cli_ok = tmp_path / "site_cli_ok"
+    cli_ok = runner.invoke(
+        cli_main,
+        [
+            "--data-dir",
+            str(pilot_data_dir),
+            "export-web",
+            "--out-dir",
+            str(out_cli_ok),
+            "--vendor-gis-dir",
+            str(gis_dir),
+        ],
+    )
+    assert cli_ok.exit_code == 0, cli_ok.output
+    cli_payload = json.loads(cli_ok.output)
+    assert cli_payload["vendored_gis_files"] == ["maplibre-gl.css", "maplibre-gl.js", "pmtiles.js"]
+    assert "unpkg.com" not in (out_cli_ok / "index.html").read_text(encoding="utf-8")
+
+
