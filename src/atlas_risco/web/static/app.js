@@ -93,11 +93,105 @@ const state = {
   map: null,
   mapReady: false,
   fallbackApplied: false,
+  currentMapStyleUrl: null,
   selectReqId: 0,
   searchMarker: null,
   suggestTimer: null,
   pmtilesRegistered: false,
 };
+
+const THEME_STORAGE_KEY = "ecobr:theme";
+const THEME_MODES = ["auto", "light", "dark"];
+const THEME_LABELS = {
+  auto: "Tema: Auto",
+  light: "Tema: Claro",
+  dark: "Tema: Escuro",
+};
+
+function readStoredThemeMode() {
+  try {
+    const val = window.localStorage.getItem(THEME_STORAGE_KEY);
+    return val === "light" || val === "dark" ? val : "auto";
+  } catch (_) {
+    return "auto";
+  }
+}
+
+function isDarkThemeActive() {
+  const attr = document.documentElement.getAttribute("data-theme");
+  if (attr === "dark") return true;
+  if (attr === "light") return false;
+  return Boolean(window.matchMedia?.("(prefers-color-scheme: dark)")?.matches);
+}
+
+function getMapStyleUrl() {
+  return isDarkThemeActive()
+    ? "https://tiles.openfreemap.org/styles/dark"
+    : "https://tiles.openfreemap.org/styles/positron";
+}
+
+function syncMapThemeStyle() {
+  if (!state.map || state.fallbackApplied) return;
+  const targetStyle = getMapStyleUrl();
+  if (state.currentMapStyleUrl === targetStyle) return;
+  state.currentMapStyleUrl = targetStyle;
+  state.map.setStyle(targetStyle);
+}
+
+function applyThemeMode(mode, persist) {
+  const root = document.documentElement;
+  if (mode === "auto") {
+    root.removeAttribute("data-theme");
+  } else {
+    root.setAttribute("data-theme", mode);
+  }
+  const btn = document.getElementById("btn-theme-toggle");
+  if (btn) {
+    btn.textContent = THEME_LABELS[mode];
+    btn.setAttribute("aria-label", `${THEME_LABELS[mode]} — clique para alternar`);
+  }
+  if (persist) {
+    try {
+      if (mode === "auto") {
+        window.localStorage.removeItem(THEME_STORAGE_KEY);
+      } else {
+        window.localStorage.setItem(THEME_STORAGE_KEY, mode);
+      }
+    } catch (_) {
+      // Storage pode estar indisponível
+    }
+  }
+  syncMapThemeStyle();
+}
+
+function initThemeManager() {
+  let currentMode = readStoredThemeMode();
+  applyThemeMode(currentMode, false);
+
+  const btn = document.getElementById("btn-theme-toggle");
+  if (btn && !btn.dataset.bound) {
+    btn.dataset.bound = "1";
+    btn.addEventListener("click", () => {
+      const idx = THEME_MODES.indexOf(readStoredThemeMode());
+      currentMode = THEME_MODES[(idx + 1) % THEME_MODES.length];
+      applyThemeMode(currentMode, true);
+    });
+  }
+
+  window.addEventListener("storage", (ev) => {
+    if (ev.key === THEME_STORAGE_KEY || ev.key === null) {
+      applyThemeMode(readStoredThemeMode(), false);
+    }
+  });
+  window.addEventListener("pageshow", () => {
+    applyThemeMode(readStoredThemeMode(), false);
+  });
+  window.matchMedia?.("(prefers-color-scheme: dark)")?.addEventListener("change", () => {
+    if (readStoredThemeMode() === "auto") {
+      syncMapThemeStyle();
+    }
+  });
+}
 
 function absUrl(urlOrPath) {
   return new URL(urlOrPath, window.location.href).href;
@@ -242,37 +336,44 @@ async function fetchModeJson(apiUrl, staticUrl) {
 }
 
 function renderCitySwitcher() {
-  const container = document.getElementById("city-switcher");
-  if (!container || !state.bootstrap?.cities) return;
+  const select = document.getElementById("city-select");
+  if (!select || !state.bootstrap?.cities) return;
 
-  let brBtn = document.getElementById("brazil-overview-btn");
-  if (!brBtn) {
-    brBtn = document.createElement("button");
-    brBtn.type = "button";
-    brBtn.id = "brazil-overview-btn";
-    brBtn.className = "city-pill brazil-pill";
-    brBtn.textContent = "Brasil (27 UFs)";
-    brBtn.addEventListener("click", () => selectBrazilOverview());
-    container.appendChild(brBtn);
-  }
-  brBtn.classList.toggle("active", Boolean(state.isNationalView));
-  brBtn.setAttribute("aria-pressed", state.isNationalView ? "true" : "false");
+  const opts = [];
+  const brOpt = document.createElement("option");
+  brOpt.value = "brazil";
+  brOpt.textContent = "Brasil (5.573 municípios)";
+  opts.push(brOpt);
 
+  const seenCodes = new Set();
   for (const c of state.bootstrap.cities) {
-    let btn = document.getElementById(`city-btn-${c.code_muni}`);
-    if (!btn) {
-      btn = document.createElement("button");
-      btn.type = "button";
-      btn.id = `city-btn-${c.code_muni}`;
-      btn.className = "city-pill";
-      btn.dataset.codeMuni = String(c.code_muni);
-      btn.textContent = `${c.name_muni}/${c.uf}`;
-      btn.addEventListener("click", () => selectCity(c.code_muni));
-      container.appendChild(btn);
-    }
-    const isActive = !state.isNationalView && Number(btn.dataset.codeMuni) === state.currentCodeMuni;
-    btn.classList.toggle("active", isActive);
-    btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+    seenCodes.add(Number(c.code_muni));
+    const opt = document.createElement("option");
+    opt.value = String(c.code_muni);
+    opt.textContent = `${c.name_muni}/${c.uf}`;
+    opts.push(opt);
+  }
+
+  if (!state.isNationalView && state.currentCodeMuni && !seenCodes.has(Number(state.currentCodeMuni))) {
+    const prof = state.cityBundle?.profile;
+    const extraOpt = document.createElement("option");
+    extraOpt.value = String(state.currentCodeMuni);
+    extraOpt.textContent = prof?.name_muni ? `${prof.name_muni}/${prof.uf}` : `Município ${state.currentCodeMuni}`;
+    opts.push(extraOpt);
+  }
+
+  select.replaceChildren(...opts);
+  select.value = state.isNationalView ? "brazil" : String(state.currentCodeMuni || "");
+
+  if (!select.dataset.bound) {
+    select.dataset.bound = "1";
+    select.addEventListener("change", () => {
+      if (select.value === "brazil") {
+        selectBrazilOverview();
+      } else if (select.value) {
+        selectCity(Number(select.value));
+      }
+    });
   }
 }
 
@@ -331,8 +432,10 @@ function syncLayerVisibility() {
 
 function renderInspector() {
   const el = document.getElementById("inspector-content");
+  const mobileReportTab = document.getElementById("tab-mobile-report");
   if (!state.cityBundle) {
     if (!state.isNationalView) return;
+    if (mobileReportTab) mobileReportTab.textContent = "Relatório";
     const ufCount = state.bootstrap?.installed_uf_count ?? 27;
     const muniCount = state.bootstrap?.total_municipalities ?? 5573;
     const nl = state.nationalLive?.summary;
@@ -375,6 +478,10 @@ function renderInspector() {
   const rain = live?.rain_conditions;
   const alerts = live?.active_alerts || [];
 
+  if (mobileReportTab) {
+    mobileReportTab.textContent = alerts.length > 0 ? `Relatório (${alerts.length})` : "Relatório";
+  }
+
   const eff24Display =
     state.simRainMm !== null
       ? `${state.simRainMm} mm (Simulado)`
@@ -386,6 +493,30 @@ function renderInspector() {
   let html = "";
 
   const pointHighRisk = Boolean(state.selectedPointReport?.in_mapped_high_risk_area);
+  const rainWatch = (simActive ? state.simRainMm : (rain?.effective_24h_mm ?? 0)) >= 30;
+  const semLevel = alerts.length > 0 || pointHighRisk ? "danger" : rainWatch ? "warn" : "ok";
+  const semTitle =
+    semLevel === "danger"
+      ? "Atenção Redobrada"
+      : semLevel === "warn"
+      ? "Monitoramento Preventivo"
+      : "Sem Alerta Ativo";
+  const semBadge =
+    alerts.length > 0
+      ? `${alerts.length} alerta(s)`
+      : pointHighRisk
+      ? "Área mapeada"
+      : rainWatch
+      ? "Chuva ≥ 30 mm"
+      : "Estável";
+
+  html += `
+    <div class="risk-semaphore ${semLevel}" id="risk-semaphore">
+      <span class="risk-semaphore-label">Situação em ${escapeHtml(prof.name_muni)}/${escapeHtml(prof.uf)}: ${semTitle}</span>
+      <span class="status-badge ${semLevel}">${escapeHtml(semBadge)}</span>
+    </div>
+  `;
+
   const emergencyKey =
     alerts.length > 0 || pointHighRisk
       ? `${state.currentCodeMuni}:${alerts.length}:${pointHighRisk}`
@@ -562,7 +693,7 @@ function renderInspector() {
     html += `
       <section class="panel-section" id="climate-projections-card">
         <div class="section-title">
-          <span>Projeções Climáticas (2030 / 2050)</span>
+          <span>Tendências Climáticas (Hoje → 2050)</span>
           <span class="status-badge">AdaptaBrasil MCTI</span>
         </div>
         <div class="proj-grid">
@@ -575,15 +706,29 @@ function renderInspector() {
                   ${trendBadge(h.trend_2050)}
                 </div>
                 <div class="proj-nums">
-                  Atual: ${h.present_score ?? "—"} (${escapeHtml(h.present_class || "N/D")}) ·
-                  2030: ${h.y2030_optimistic ?? "—"}–${h.y2030_pessimistic ?? "—"} ·
-                  2050: ${h.y2050_optimistic ?? "—"}–${h.y2050_pessimistic ?? "—"} (${escapeHtml(h.y2050_pessimistic_class || "N/D")})
+                  Hoje: <strong>${escapeHtml(h.present_class || "N/D")}</strong> → 2050: <strong>${escapeHtml(h.y2050_pessimistic_class || "N/D")}</strong>
                 </div>
               </div>`
             )
             .join("")}
         </div>
-        <p class="caveat-box">${escapeHtml(cp.scenarios_note)}</p>
+        <details class="tech-details">
+          <summary>Ver índices numéricos [0–1] e cenários 2030/2050</summary>
+          <div class="proj-grid" style="margin-top:6px;">
+            ${rows
+              .map(
+                (h) => `
+                <div class="proj-row">
+                  <strong>${escapeHtml(h.hazard_name)}:</strong>
+                  Atual ${h.present_score ?? "—"} ·
+                  2030: ${h.y2030_optimistic ?? "—"}–${h.y2030_pessimistic ?? "—"} ·
+                  2050: ${h.y2050_optimistic ?? "—"}–${h.y2050_pessimistic ?? "—"}
+                </div>`
+              )
+              .join("")}
+          </div>
+          <p class="caveat-box">${escapeHtml(cp.scenarios_note)}</p>
+        </details>
       </section>
     `;
   }
@@ -1350,6 +1495,7 @@ function ensureCustomLayers(map) {
     });
   }
   if (!map.getLayer("gauges-label")) {
+    const dark = isDarkThemeActive();
     map.addLayer({
       id: "gauges-label",
       type: "symbol",
@@ -1360,8 +1506,8 @@ function ensureCustomLayers(map) {
         "text-offset": [0, 1.3],
       },
       paint: {
-        "text-color": "#0c4a6e",
-        "text-halo-color": "#ffffff",
+        "text-color": dark ? "#bae6fd" : "#0c4a6e",
+        "text-halo-color": dark ? "#0f172a" : "#ffffff",
         "text-halo-width": 1.5,
       },
     });
@@ -1370,9 +1516,11 @@ function ensureCustomLayers(map) {
 
 function initMap() {
   registerPmtilesProtocol();
+  const initialStyle = getMapStyleUrl();
+  state.currentMapStyleUrl = initialStyle;
   const map = new maplibregl.Map({
     container: "map",
-    style: "https://tiles.openfreemap.org/styles/positron",
+    style: initialStyle,
     center: [-43.1786, -22.505],
     zoom: 11.4,
     attributionControl: true,
@@ -1452,7 +1600,94 @@ async function loadNationalLive() {
   }
 }
 
+function setupUiChrome() {
+  initThemeManager();
+
+  const ecoSwitcher = document.getElementById("eco-switcher");
+  if (ecoSwitcher) {
+    document.addEventListener("click", (ev) => {
+      if (ecoSwitcher.open && !ecoSwitcher.contains(ev.target)) {
+        ecoSwitcher.open = false;
+      }
+    });
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && ecoSwitcher.open) {
+        ecoSwitcher.open = false;
+      }
+    });
+  }
+
+  const aboutBtn = document.getElementById("btn-about-data");
+  const aboutModal = document.getElementById("about-data-modal");
+  const closeAboutBtn = document.getElementById("btn-close-about");
+  if (aboutBtn && aboutModal) {
+    aboutBtn.addEventListener("click", () => {
+      if (typeof aboutModal.showModal === "function") {
+        aboutModal.showModal();
+      } else {
+        aboutModal.setAttribute("open", "");
+      }
+    });
+    closeAboutBtn?.addEventListener("click", () => {
+      if (typeof aboutModal.close === "function") {
+        aboutModal.close();
+      } else {
+        aboutModal.removeAttribute("open");
+      }
+    });
+    aboutModal.addEventListener("click", (ev) => {
+      if (ev.target === aboutModal && typeof aboutModal.close === "function") {
+        aboutModal.close();
+      }
+    });
+  }
+
+  const workspace = document.getElementById("workspace");
+  const tabMap = document.getElementById("tab-mobile-map");
+  const tabReport = document.getElementById("tab-mobile-report");
+  const setMobileView = (view) => {
+    if (!workspace) return;
+    workspace.setAttribute("data-mobile-view", view);
+    if (tabMap) {
+      tabMap.classList.toggle("is-active", view === "map");
+      tabMap.setAttribute("aria-pressed", view === "map" ? "true" : "false");
+    }
+    if (tabReport) {
+      tabReport.classList.toggle("is-active", view === "report");
+      tabReport.setAttribute("aria-pressed", view === "report" ? "true" : "false");
+    }
+    if (view === "map" && state.map) {
+      window.requestAnimationFrame(() => state.map?.resize());
+    }
+  };
+  tabMap?.addEventListener("click", () => setMobileView("map"));
+  tabReport?.addEventListener("click", () => setMobileView("report"));
+
+  const overlayPairs = [
+    { btn: document.getElementById("mobile-layers-toggle"), panel: document.getElementById("layer-controls") },
+    { btn: document.getElementById("mobile-rain-toggle"), panel: document.getElementById("rain-sim-panel") },
+    { btn: document.getElementById("mobile-legend-toggle"), panel: document.getElementById("legend-card") },
+  ].filter((p) => p.btn && p.panel);
+
+  overlayPairs.forEach((pair) => {
+    pair.btn.addEventListener("click", () => {
+      const willOpen = !pair.panel.classList.contains("is-open");
+      overlayPairs.forEach((other) => {
+        const open = other === pair ? willOpen : false;
+        other.panel.classList.toggle("is-open", open);
+        other.btn.setAttribute("aria-expanded", String(open));
+      });
+      const legendPanel = document.getElementById("legend-card");
+      legendPanel?.closest(".map-overlay-bottom")?.classList.toggle(
+        "legend-open",
+        Boolean(legendPanel?.classList.contains("is-open"))
+      );
+    });
+  });
+}
+
 async function bootstrap() {
+  setupUiChrome();
   state.bootstrap = await detectBootstrap();
   const ufCount = state.bootstrap.installed_uf_count ?? 0;
   const pilotCount = state.bootstrap.cities?.length ?? 6;
@@ -1463,16 +1698,6 @@ async function bootstrap() {
   initMap();
   setupAutocomplete();
   loadNationalLive();
-
-  const mobileLegendToggle = document.getElementById("mobile-legend-toggle");
-  const legendCard = document.getElementById("legend-card");
-  if (mobileLegendToggle && legendCard) {
-    mobileLegendToggle.addEventListener("click", () => {
-      const isOpen = legendCard.classList.toggle("is-open");
-      mobileLegendToggle.setAttribute("aria-expanded", String(isOpen));
-      legendCard.closest(".map-overlay-bottom")?.classList.toggle("legend-open", isOpen);
-    });
-  }
 
   document.getElementById("search-form").addEventListener("submit", handleSearchSubmit);
 

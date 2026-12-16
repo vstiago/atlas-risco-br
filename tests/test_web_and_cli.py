@@ -197,3 +197,53 @@ def test_eco_wbs_1_4_wave1_regressions() -> None:
     assert "display: grid;" in styles_css
     assert ">Agora</span>" in index_html
     assert 'simVal.textContent = "Agora"' in app_js
+
+
+def test_eco_wbs_2_5_wave2_regressions() -> None:
+    from importlib import resources
+
+    static_dir = Path(str(resources.files("atlas_risco").joinpath("web").joinpath("static")))
+    index_html = (static_dir / "index.html").read_text(encoding="utf-8")
+    styles_css = (static_dir / "styles.css").read_text(encoding="utf-8")
+    app_js = (static_dir / "app.js").read_text(encoding="utf-8")
+
+    # Unified ecobr:theme without external font CDNs
+    assert 'content="light dark"' in index_html
+    assert "ecobr:theme" in index_html
+    assert "ecobr:theme" in app_js
+    assert ':root[data-theme="dark"]' in styles_css
+    assert "prefers-color-scheme: dark" in styles_css
+    assert "tiles.openfreemap.org/styles/dark" in app_js
+    assert "tiles.openfreemap.org/styles/positron" in app_js
+
+    # Compact topbar controls, ecosystem switcher (same tab), and about-data dialog
+    for required_id in (
+        'id="eco-switcher"',
+        'id="city-select"',
+        'id="btn-theme-toggle"',
+        'id="btn-about-data"',
+        'id="about-data-modal"',
+        'id="tab-mobile-map"',
+        'id="tab-mobile-report"',
+        'id="mobile-layers-toggle"',
+        'id="mobile-rain-toggle"',
+        'id="mobile-legend-toggle"',
+    ):
+        assert required_id in index_html
+
+    sibling_links = re.findall(r'<a[^>]*href="https://vstiago\.github\.io/[^"]*"[^>]*>', index_html)
+    assert len(sibling_links) >= 5
+    for link in sibling_links:
+        assert 'target="_blank"' not in link
+
+    # Inspector risk semaphore, plain-language climate trend card, and zero /static/ inside inline JS
+    assert "risk-semaphore" in app_js
+    assert "tech-details" in app_js
+    assert 'data-mobile-view="map"' in index_html
+    inline_scripts = [
+        m.group(2)
+        for m in re.finditer(r"<script([^>]*)>(.*?)</script>", index_html, flags=re.DOTALL)
+        if "application/ld+json" not in m.group(1) and m.group(2).strip()
+    ]
+    for blk in inline_scripts:
+        assert "/static/" not in blk
