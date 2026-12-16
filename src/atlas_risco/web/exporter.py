@@ -70,6 +70,10 @@ def export_static_site(
         elif fname == "404.html":
             # GitHub Pages serves 404.html at arbitrary nested paths under /atlas-risco-br/
             content = _STATIC_ATTR_RE.sub(r"\1/atlas-risco-br/", content)
+            content = content.replace(
+                'class="btn-home" href="/"',
+                'class="btn-home" href="/atlas-risco-br/"',
+            )
         (out_dir / fname).write_text(content, encoding="utf-8")
 
     for bin_fname in ("og-image.png", "favicon.ico"):

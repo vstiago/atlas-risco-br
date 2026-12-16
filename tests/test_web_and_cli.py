@@ -476,6 +476,7 @@ def test_eco_wbs_3_6_ecobr_kit_adoption(engine: AtlasEngine, tmp_path: Path) -> 
 
     not_found_html = (out_dir / "404.html").read_text(encoding="utf-8")
     assert "/static/" not in not_found_html
+    assert 'class="btn-home" href="/atlas-risco-br/"' in not_found_html
     assert "/atlas-risco-br/vendor/ecobr/theme-init.js" in not_found_html
     assert "/atlas-risco-br/vendor/ecobr/tokens.css" in not_found_html
     assert "tel:199" in not_found_html
@@ -499,6 +500,7 @@ def test_eco_wbs_3_6_ecobr_kit_adoption(engine: AtlasEngine, tmp_path: Path) -> 
     nf_resp = client.get("/rota-inexistente")
     assert nf_resp.status_code == 404
     assert "Atlas Risco BR" in nf_resp.text
+    assert 'class="btn-home" href="/"' in nf_resp.text
     api_nf = client.get("/api/rota-inexistente")
     assert api_nf.status_code == 404
     assert api_nf.json() == {"error": "Not found"}
@@ -533,10 +535,12 @@ def test_eco_wbs_3_6_ecobr_kit_adoption(engine: AtlasEngine, tmp_path: Path) -> 
 
         esm_script = """
 import assert from "node:assert/strict";
+import { containsPiiInInput } from "./vendor/ecobr/pii-guard.js";
 import { encodeQrMatrix } from "./vendor/ecobr/qrcode.js";
 import { buildSafeCardPayload, CARD_PALETTES } from "./vendor/ecobr/share-card.js";
 
 assert.equal(CARD_PALETTES.atlas.accent, "#156599");
+assert.equal(containsPiiInInput({ lat: -23.55051990123, lng: -46.63330800123456 }), null);
 const cardRes = buildSafeCardPayload({
   siteId: "atlas",
   appName: "atlas-risco-br",

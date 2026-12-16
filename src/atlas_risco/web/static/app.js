@@ -1117,12 +1117,16 @@ function bindInspectorShareActions() {
       return;
     }
     try {
-      bridge.downloadResultCardPng(cardRes.payload, {
+      const dlRes = bridge.downloadResultCardPng(cardRes.payload, {
         format: "square",
         filename: `atlas-risco-br-${rep.codeMuni}.png`,
         palette: bridge.CARD_PALETTES?.atlas,
         doc: document,
       });
+      if (dlRes && dlRes.ok === false) {
+        setFeedback(dlRes.error || "Não foi possível salvar o cartão PNG.");
+        return;
+      }
       setFeedback("Cartão PNG salvo no aparelho.");
     } catch (err) {
       setFeedback(err?.message || "Não foi possível salvar o cartão PNG.");

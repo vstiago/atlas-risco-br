@@ -204,7 +204,7 @@ export function containsPiiInInput(value, seen = new Set(), opts = {}) {
     return containsPiiValue(value, opts);
   }
   if (typeof value === "number") {
-    return Number.isFinite(value) ? containsPiiValue(String(value), opts) : null;
+    return Number.isInteger(value) ? containsPiiValue(String(value), opts) : null;
   }
   if (typeof value === "bigint") {
     return containsPiiValue(value.toString(), opts);
