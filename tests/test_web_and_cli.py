@@ -231,8 +231,17 @@ def test_eco_wbs_2_5_wave2_regressions() -> None:
         'id="mobile-legend-toggle"',
         'id="rain-sim-toggle"',
         'id="rain-sim-body"',
+        'id="btn-alerts-guide"',
+        'id="btn-footer-alerts-guide"',
+        'id="alerts-guide-modal"',
     ):
         assert required_id in index_html
+
+    for guide_token in ("40199", "Alerta Extremo", "Alerta Severo"):
+        assert guide_token in index_html
+    assert "zero-pii" not in index_html.lower()
+    for js_token in ("isPluvialInmetEvent", "isHeatwaveInmetEvent", "alert-instructions"):
+        assert js_token in app_js
 
     assert "Ecossistema BR ▾" in index_html
     assert '<nav class="eco-switcher-menu"' in index_html

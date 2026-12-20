@@ -408,11 +408,49 @@ function escapeHtml(s) {
     .replaceAll('"', "&quot;");
 }
 
+const NON_PLUVIAL_INMET_TERMS = [
+  "onda de calor",
+  "baixa umidade",
+  "umidade relativa",
+  "geada",
+  "declinio de temperatura",
+  "onda de frio",
+  "nevoeiro",
+  "ressaca",
+];
+
+const PLUVIAL_INMET_TERMS = [
+  "chuva",
+  "tempestade",
+  "alagament",
+  "inundac",
+  "enxurrad",
+  "granizo",
+];
+
+function normalizeAlertText(text) {
+  return String(text || "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function isHeatwaveInmetEvent(eventType, headline = "") {
+  return normalizeAlertText(`${eventType || ""} ${headline || ""}`).includes("onda de calor");
+}
+
+function isPluvialInmetEvent(eventType, headline = "") {
+  const norm = normalizeAlertText(`${eventType || ""} ${headline || ""}`);
+  if (PLUVIAL_INMET_TERMS.some((term) => norm.includes(term))) return true;
+  if (NON_PLUVIAL_INMET_TERMS.some((term) => norm.includes(term))) return false;
+  return true;
+}
+
 function classifyDynamicState(hazardCategory, liveBundle, simRainMm) {
   const alerts = liveBundle?.alerts?.active_alerts || [];
   for (const al of alerts) {
     if (al.agency === "CEMADEN") {
-      const ev = (al.event_type || "").toLowerCase();
+      const ev = normalizeAlertText(al.event_type);
       if ((hazardCategory === "landslide" || hazardCategory === "debris_flow") && (ev.includes("massa") || ev.includes("desliz"))) {
         return { state: "official_alert_active", reason: `Alerta CEMADEN: ${al.headline}` };
       }
@@ -421,7 +459,7 @@ function classifyDynamicState(hazardCategory, liveBundle, simRainMm) {
       }
     }
     if (al.agency === "INMET" && (al.severity === "high" || al.severity === "extreme")) {
-      if (!NON_PLUVIAL_HAZARDS.has(hazardCategory)) {
+      if (!NON_PLUVIAL_HAZARDS.has(hazardCategory) && isPluvialInmetEvent(al.event_type, al.headline)) {
         return {
           state: "official_alert_active",
           reason: `Aviso INMET (${labelFrom(SEVERITY_LABELS, al.severity)}): ${al.headline}`,
@@ -869,9 +907,24 @@ function renderInspector() {
       ${
         alerts.length
           ? `<ul class="item-list" style="margin-top:8px;">${alerts
-              .map(
-                (a) => `<li class="item-row"><strong>[${escapeHtml(labelFrom(AGENCY_LABELS, a.agency))} · ${escapeHtml(labelFrom(SEVERITY_LABELS, a.severity))}]</strong> ${escapeHtml(a.headline)}</li>`
-              )
+              .map((a) => {
+                const isInmet = a.agency === "INMET";
+                const isHeat = isInmet && isHeatwaveInmetEvent(a.event_type, a.headline);
+                const isNonPluvial = isInmet && !isPluvialInmetEvent(a.event_type, a.headline);
+                const tag = isHeat
+                  ? ' <span class="status-badge warn">Onda de calor / térmico</span>'
+                  : isNonPluvial
+                    ? ' <span class="status-badge">Não-pluvial</span>'
+                    : "";
+                const validity =
+                  a.onset_utc || a.expires_utc
+                    ? `<div class="alert-meta">Vigência: ${escapeHtml(a.onset_utc || "—")} até ${escapeHtml(a.expires_utc || "em aberto")}</div>`
+                    : "";
+                const instr = a.instructions
+                  ? `<div class="alert-instructions">${escapeHtml(a.instructions)}</div>`
+                  : "";
+                return `<li class="item-row"><strong>[${escapeHtml(labelFrom(AGENCY_LABELS, a.agency))} · ${escapeHtml(labelFrom(SEVERITY_LABELS, a.severity))}]</strong> ${escapeHtml(a.headline)}${tag}${validity}${instr}</li>`;
+              })
               .join("")}</ul>`
           : `<p class="caveat-box">Pluviômetros CEMADEN: ${rain?.cemaden_station_count ?? 0} | Focos INPE 24h: ${live?.inpe_fire_hotspots_24h ?? 0}${rain?.cemaden_is_stale ? " · AVISO: feed CEMADEN desatualizado (>6h)" : ""}</p>`
       }
@@ -2042,6 +2095,33 @@ function setupUiChrome() {
     aboutModal.addEventListener("click", (ev) => {
       if (ev.target === aboutModal && typeof aboutModal.close === "function") {
         aboutModal.close();
+      }
+    });
+  }
+
+  const alertsGuideModal = document.getElementById("alerts-guide-modal");
+  const closeAlertsGuideBtn = document.getElementById("btn-close-alerts-guide");
+  const openAlertsGuide = () => {
+    if (!alertsGuideModal) return;
+    if (typeof alertsGuideModal.showModal === "function") {
+      alertsGuideModal.showModal();
+    } else {
+      alertsGuideModal.setAttribute("open", "");
+    }
+  };
+  if (alertsGuideModal) {
+    document.getElementById("btn-alerts-guide")?.addEventListener("click", openAlertsGuide);
+    document.getElementById("btn-footer-alerts-guide")?.addEventListener("click", openAlertsGuide);
+    closeAlertsGuideBtn?.addEventListener("click", () => {
+      if (typeof alertsGuideModal.close === "function") {
+        alertsGuideModal.close();
+      } else {
+        alertsGuideModal.removeAttribute("open");
+      }
+    });
+    alertsGuideModal.addEventListener("click", (ev) => {
+      if (ev.target === alertsGuideModal && typeof alertsGuideModal.close === "function") {
+        alertsGuideModal.close();
       }
     });
   }

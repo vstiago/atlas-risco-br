@@ -998,6 +998,28 @@ body {
   border-radius: 4px;
 }
 
+.emg-tag-btn {
+  color: inherit;
+  border: 1px solid hsla(0, 0%, 100%, 0.22);
+  font-size: inherit;
+  cursor: pointer;
+}
+
+.emg-tag-btn:hover {
+  background: hsl(215, 28%, 31%);
+}
+
+.alert-meta,
+.alert-instructions {
+  margin-top: 3px;
+  font-size: 0.78rem;
+  color: var(--ink-muted, var(--ink));
+}
+
+.alert-instructions {
+  line-height: 1.38;
+}
+
 .search-input-wrap {
   position: relative;
   flex: 1;

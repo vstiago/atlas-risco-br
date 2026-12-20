@@ -148,3 +148,85 @@ def test_dynamic_activation_states_and_non_pluvial_guard() -> None:
     )
     st_official, _ = classify_polygon_activation("landslide", rain_heavy, [cem_alert])
     assert st_official == "official_alert_active"
+
+
+def test_inmet_heatwave_does_not_activate_pluvial_polygons(monkeypatch) -> None:
+    from datetime import UTC, datetime
+
+    from atlas_risco.live import national_snapshot
+    from atlas_risco.live.activation import (
+        is_heatwave_inmet_event,
+        is_pluvial_inmet_event,
+    )
+
+    assert is_pluvial_inmet_event("Onda de Calor") is False
+    assert is_heatwave_inmet_event("Onda de Calor") is True
+    assert is_pluvial_inmet_event("Baixa Umidade") is False
+    assert is_pluvial_inmet_event("Chuvas Intensas") is True
+    assert is_pluvial_inmet_event("Tempestade") is True
+
+    prov = DataProvenance(
+        source_id="TEST",
+        source_agency="INMET",
+        reference_date="2026-12-20",
+        snapshot_tag="test",
+        is_live_data=True,
+        cache_state="live_fresh",
+    )
+    heatwave_alert = ActiveAlertItem(
+        alert_id="INMET_HEAT",
+        agency="INMET",
+        event_type="Onda de Calor",
+        severity="extreme",
+        spatial_scope="municipality_wide",
+        headline="Onda de Calor — Grande Perigo",
+        provenance=prov,
+    )
+    heavy_rain_alert = ActiveAlertItem(
+        alert_id="INMET_RAIN",
+        agency="INMET",
+        event_type="Chuvas Intensas",
+        severity="high",
+        spatial_scope="municipality_wide",
+        headline="Chuvas Intensas — Perigo",
+        provenance=prov,
+    )
+
+    st_heat, _ = classify_polygon_activation("landslide", None, [heatwave_alert])
+    assert st_heat == "baseline_structural"
+
+    st_rain, _ = classify_polygon_activation("landslide", None, [heavy_rain_alert])
+    assert st_rain == "official_alert_active"
+
+    def _fake_cache(key: str, fetcher, *, ttl_seconds: int, offline: bool):
+        if key == "inmet_avisos_ativos":
+            return (
+                {
+                    "hoje": [
+                        {
+                            "codigo": "A1",
+                            "descricao": "Chuvas Intensas",
+                            "severidade": "Perigo",
+                            "geocodes": "3550308",
+                        },
+                        {
+                            "codigo": "A2",
+                            "descricao": "Onda de Calor",
+                            "severidade": "Grande Perigo",
+                            "geocodes": "3304557",
+                        },
+                    ],
+                    "futuro": [],
+                },
+                "live_fresh",
+            )
+        return ({}, "live_fresh")
+
+    monkeypatch.setattr(national_snapshot, "fetch_with_ttl_cache", _fake_cache)
+    snap = national_snapshot.build_national_live_snapshot(
+        offline=False, now_utc=datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+    )
+    assert snap["summary"]["active_inmet_alerts_count"] == 2
+    assert snap["summary"]["active_inmet_pluvial_alerts_count"] == 1
+    assert snap["summary"]["active_inmet_heatwave_alerts_count"] == 1
+
