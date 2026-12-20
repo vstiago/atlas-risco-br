@@ -151,8 +151,6 @@ def test_dynamic_activation_states_and_non_pluvial_guard() -> None:
 
 
 def test_inmet_heatwave_does_not_activate_pluvial_polygons(monkeypatch) -> None:
-    from datetime import UTC, datetime
-
     from atlas_risco.live import national_snapshot
     from atlas_risco.live.activation import (
         is_heatwave_inmet_event,
@@ -162,8 +160,20 @@ def test_inmet_heatwave_does_not_activate_pluvial_polygons(monkeypatch) -> None:
     assert is_pluvial_inmet_event("Onda de Calor") is False
     assert is_heatwave_inmet_event("Onda de Calor") is True
     assert is_pluvial_inmet_event("Baixa Umidade") is False
+    assert is_pluvial_inmet_event("Declínio de Temperatura") is False
+    assert is_pluvial_inmet_event("Vendaval") is False
+    assert is_pluvial_inmet_event("Ventos Costeiros") is False
+    assert is_pluvial_inmet_event("Seca") is False
+    assert is_pluvial_inmet_event("Estiagem") is False
+    assert is_pluvial_inmet_event("Calor Intenso") is False
+    assert is_pluvial_inmet_event("Tempestade de Poeira") is False
+    assert is_pluvial_inmet_event("Onda de Calor — ausência de chuva") is False
+    assert is_pluvial_inmet_event("Baixa Umidade — sem previsão de chuva") is False
+    assert is_pluvial_inmet_event("Onda de Calor e Chuvas Intensas") is True
+    assert is_heatwave_inmet_event("Onda de Calor e Chuvas Intensas") is True
     assert is_pluvial_inmet_event("Chuvas Intensas") is True
     assert is_pluvial_inmet_event("Tempestade") is True
+    assert is_pluvial_inmet_event("Onda de Calor", "Risco de chuva isolada") is False
 
     prov = DataProvenance(
         source_id="TEST",
@@ -191,12 +201,25 @@ def test_inmet_heatwave_does_not_activate_pluvial_polygons(monkeypatch) -> None:
         headline="Chuvas Intensas — Perigo",
         provenance=prov,
     )
+    mixed_alert = ActiveAlertItem(
+        alert_id="INMET_MIXED",
+        agency="INMET",
+        event_type="Onda de Calor e Chuvas Intensas",
+        severity="high",
+        spatial_scope="municipality_wide",
+        headline="Onda de Calor e Chuvas Intensas — Perigo",
+        provenance=prov,
+    )
 
-    st_heat, _ = classify_polygon_activation("landslide", None, [heatwave_alert])
-    assert st_heat == "baseline_structural"
+    for haz in ("landslide", "flood", "flash_flood", "debris_flow"):
+        st_heat, _ = classify_polygon_activation(haz, None, [heatwave_alert])
+        assert st_heat == "baseline_structural"
 
-    st_rain, _ = classify_polygon_activation("landslide", None, [heavy_rain_alert])
-    assert st_rain == "official_alert_active"
+        st_rain, _ = classify_polygon_activation(haz, None, [heavy_rain_alert])
+        assert st_rain == "official_alert_active"
+
+        st_mixed, _ = classify_polygon_activation(haz, None, [mixed_alert])
+        assert st_mixed == "official_alert_active"
 
     def _fake_cache(key: str, fetcher, *, ttl_seconds: int, offline: bool):
         if key == "inmet_avisos_ativos":

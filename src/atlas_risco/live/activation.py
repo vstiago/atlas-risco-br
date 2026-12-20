@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import unicodedata
 
 from atlas_risco.constants import (
@@ -11,15 +12,27 @@ from atlas_risco.constants import (
 )
 from atlas_risco.models import ActiveAlertItem, RainConditionsSummary
 
+_COMPOUND_NON_PLUVIAL_INMET_TERMS = (
+    "tempestade de poeira",
+    "tempestade de areia",
+)
+
 _NON_PLUVIAL_INMET_TERMS = (
     "onda de calor",
+    "calor intenso",
     "baixa umidade",
     "umidade relativa",
+    "estiagem",
+    "seca",
     "geada",
     "declinio de temperatura",
+    "queda de temperatura",
+    "baixa temperatura",
     "onda de frio",
     "nevoeiro",
     "ressaca",
+    "vendaval",
+    "ventos costeiros",
 )
 
 _PLUVIAL_INMET_TERMS = (
@@ -31,11 +44,33 @@ _PLUVIAL_INMET_TERMS = (
     "granizo",
 )
 
+_NEGATED_RAIN_RE = re.compile(
+    r"\b(?:sem\s+previsao\s+de\s+chuva|sem\s+chuva|ausencia\s+de\s+chuva)\b"
+)
+
 
 def _normalize_text(text: str) -> str:
     nfkd = unicodedata.normalize("NFKD", text or "")
     stripped = "".join(ch for ch in nfkd if not unicodedata.combining(ch))
     return stripped.lower()
+
+
+def _classify_single_inmet_text(raw: str) -> bool | None:
+    norm = _normalize_text(raw)
+    if not norm.strip():
+        return None
+    if any(term in norm for term in _COMPOUND_NON_PLUVIAL_INMET_TERMS):
+        cleaned = norm
+        for term in _COMPOUND_NON_PLUVIAL_INMET_TERMS:
+            cleaned = cleaned.replace(term, " ")
+        cleaned = _NEGATED_RAIN_RE.sub(" ", cleaned)
+        return True if any(term in cleaned for term in _PLUVIAL_INMET_TERMS) else False
+    cleaned = _NEGATED_RAIN_RE.sub(" ", norm)
+    if any(term in cleaned for term in _PLUVIAL_INMET_TERMS):
+        return True
+    if any(term in cleaned for term in _NON_PLUVIAL_INMET_TERMS):
+        return False
+    return None
 
 
 def is_heatwave_inmet_event(event_type: str, headline: str = "") -> bool:
@@ -44,12 +79,13 @@ def is_heatwave_inmet_event(event_type: str, headline: str = "") -> bool:
 
 
 def is_pluvial_inmet_event(event_type: str, headline: str = "") -> bool:
-    """Return False for non-pluvial INMET warnings (heatwave, frost, fog, dry air) unless pluvial terms exist."""
-    norm = _normalize_text(f"{event_type} {headline}")
-    if any(term in norm for term in _PLUVIAL_INMET_TERMS):
-        return True
-    if any(term in norm for term in _NON_PLUVIAL_INMET_TERMS):
-        return False
+    """Return False for non-pluvial INMET warnings (heatwave, frost, dry air, dust storms, wind)."""
+    by_type = _classify_single_inmet_text(event_type)
+    if by_type is not None:
+        return by_type
+    by_headline = _classify_single_inmet_text(headline)
+    if by_headline is not None:
+        return by_headline
     return True
 
 

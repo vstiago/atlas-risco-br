@@ -405,18 +405,51 @@ function escapeHtml(s) {
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
+
+function formatAlertTimestamp(raw) {
+  if (!raw) return "—";
+  try {
+    const dt = new Date(raw);
+    if (Number.isNaN(dt.getTime())) return String(raw);
+    return (
+      dt.toLocaleString("pt-BR", {
+        timeZone: "America/Sao_Paulo",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      }) + " (BRT)"
+    );
+  } catch {
+    return String(raw);
+  }
+}
+
+const COMPOUND_NON_PLUVIAL_INMET_TERMS = [
+  "tempestade de poeira",
+  "tempestade de areia",
+];
 
 const NON_PLUVIAL_INMET_TERMS = [
   "onda de calor",
+  "calor intenso",
   "baixa umidade",
   "umidade relativa",
+  "estiagem",
+  "seca",
   "geada",
   "declinio de temperatura",
+  "queda de temperatura",
+  "baixa temperatura",
   "onda de frio",
   "nevoeiro",
   "ressaca",
+  "vendaval",
+  "ventos costeiros",
 ];
 
 const PLUVIAL_INMET_TERMS = [
@@ -428,6 +461,9 @@ const PLUVIAL_INMET_TERMS = [
   "granizo",
 ];
 
+const NEGATED_RAIN_RE =
+  /\b(?:sem\s+previsao\s+de\s+chuva|sem\s+chuva|ausencia\s+de\s+chuva)\b/g;
+
 function normalizeAlertText(text) {
   return String(text || "")
     .normalize("NFKD")
@@ -435,14 +471,32 @@ function normalizeAlertText(text) {
     .toLowerCase();
 }
 
+function classifySingleInmetText(raw) {
+  const norm = normalizeAlertText(raw);
+  if (!norm.trim()) return null;
+  if (COMPOUND_NON_PLUVIAL_INMET_TERMS.some((term) => norm.includes(term))) {
+    let cleaned = norm;
+    for (const term of COMPOUND_NON_PLUVIAL_INMET_TERMS) {
+      cleaned = cleaned.replaceAll(term, " ");
+    }
+    cleaned = cleaned.replace(NEGATED_RAIN_RE, " ");
+    return PLUVIAL_INMET_TERMS.some((term) => cleaned.includes(term));
+  }
+  const cleaned = norm.replace(NEGATED_RAIN_RE, " ");
+  if (PLUVIAL_INMET_TERMS.some((term) => cleaned.includes(term))) return true;
+  if (NON_PLUVIAL_INMET_TERMS.some((term) => cleaned.includes(term))) return false;
+  return null;
+}
+
 function isHeatwaveInmetEvent(eventType, headline = "") {
   return normalizeAlertText(`${eventType || ""} ${headline || ""}`).includes("onda de calor");
 }
 
 function isPluvialInmetEvent(eventType, headline = "") {
-  const norm = normalizeAlertText(`${eventType || ""} ${headline || ""}`);
-  if (PLUVIAL_INMET_TERMS.some((term) => norm.includes(term))) return true;
-  if (NON_PLUVIAL_INMET_TERMS.some((term) => norm.includes(term))) return false;
+  const byType = classifySingleInmetText(eventType);
+  if (byType !== null) return byType;
+  const byHeadline = classifySingleInmetText(headline);
+  if (byHeadline !== null) return byHeadline;
   return true;
 }
 
@@ -743,13 +797,27 @@ function renderInspector() {
   const liveUnavailable = (!live || liveOffline) && !simActive && !livePending;
   const liveStale = Boolean(rain?.cemaden_is_stale) && !simActive && !livePending && !liveUnavailable;
 
+  const hasGeoPluvialAlert = alerts.some(
+    (a) => a.agency !== "INMET" || isPluvialInmetEvent(a.event_type, a.headline),
+  );
+  const hasNonPluvialOnlyAlerts =
+    alerts.length > 0 && !hasGeoPluvialAlert && !pointHighRisk;
+
   let semLevel = "ok";
   let semTitle = "Sem Alerta Ativo";
   let semBadge = "Estável";
-  if (alerts.length > 0 || pointHighRisk) {
+  if (alerts.length > 0 && (hasGeoPluvialAlert || pointHighRisk)) {
     semLevel = "danger";
     semTitle = "Atenção Redobrada";
-    semBadge = alerts.length > 0 ? `${alerts.length} alerta(s)` : "Área mapeada";
+    semBadge = `${alerts.length} alerta(s)`;
+  } else if (pointHighRisk) {
+    semLevel = "danger";
+    semTitle = "Atenção Redobrada";
+    semBadge = "Área mapeada";
+  } else if (hasNonPluvialOnlyAlerts) {
+    semLevel = "warn";
+    semTitle = "Aviso Meteorológico (Não-Pluvial)";
+    semBadge = `${alerts.length} aviso(s)`;
   } else if (rainWatch) {
     semLevel = "warn";
     semTitle = "Monitoramento Preventivo";
@@ -788,16 +856,18 @@ function renderInspector() {
 
   const emergencyKey =
     alerts.length > 0 || pointHighRisk
-      ? `${state.currentCodeMuni}:${alerts.length}:${pointHighRisk}`
+      ? `${state.currentCodeMuni}:${alerts.length}:${pointHighRisk}:${hasNonPluvialOnlyAlerts}`
       : null;
   const shouldAnnounce = Boolean(emergencyKey) && emergencyKey !== state.lastEmergencyKey;
   state.lastEmergencyKey = emergencyKey;
   if (emergencyKey) {
+    const bannerTitle = hasNonPluvialOnlyAlerts
+      ? "Aviso meteorológico não-pluvial ativo nesta região. Siga as orientações oficiais (hidratação, abrigo térmico/vento) e, em emergência, acione:"
+      : `${alerts.length > 0 ? "Alerta oficial ativo nesta região." : "Local em área mapeada de risco alto/muito alto."} Em perigo imediato, saia do local e acione:`;
     html += `
       <section class="emergency-banner" ${shouldAnnounce ? 'role="alert"' : 'aria-label="Aviso de emergência"'}>
         <strong class="emergency-banner-title">
-          ${alerts.length > 0 ? "Alerta oficial ativo nesta região." : "Local em área mapeada de risco alto/muito alto."}
-          Em perigo imediato, saia do local e acione:
+          ${bannerTitle}
         </strong>
         <div class="emergency-actions">
           <a class="emg-pill" href="tel:199">Defesa Civil 199</a>
@@ -910,15 +980,19 @@ function renderInspector() {
               .map((a) => {
                 const isInmet = a.agency === "INMET";
                 const isHeat = isInmet && isHeatwaveInmetEvent(a.event_type, a.headline);
-                const isNonPluvial = isInmet && !isPluvialInmetEvent(a.event_type, a.headline);
-                const tag = isHeat
-                  ? ' <span class="status-badge warn">Onda de calor / térmico</span>'
-                  : isNonPluvial
-                    ? ' <span class="status-badge">Não-pluvial</span>'
-                    : "";
+                const isPluvial = isInmet && isPluvialInmetEvent(a.event_type, a.headline);
+                const isNonPluvial = isInmet && !isPluvial;
+                const tag =
+                  isHeat && isPluvial
+                    ? ' <span class="status-badge danger">Pluvial</span> <span class="status-badge warn">Onda de calor / térmico</span>'
+                    : isHeat
+                      ? ' <span class="status-badge warn">Onda de calor / térmico</span>'
+                      : isNonPluvial
+                        ? ' <span class="status-badge">Não-pluvial</span>'
+                        : "";
                 const validity =
                   a.onset_utc || a.expires_utc
-                    ? `<div class="alert-meta">Vigência: ${escapeHtml(a.onset_utc || "—")} até ${escapeHtml(a.expires_utc || "em aberto")}</div>`
+                    ? `<div class="alert-meta">Vigência: ${escapeHtml(formatAlertTimestamp(a.onset_utc))} até ${escapeHtml(a.expires_utc ? formatAlertTimestamp(a.expires_utc) : "em aberto")}</div>`
                     : "";
                 const instr = a.instructions
                   ? `<div class="alert-instructions">${escapeHtml(a.instructions)}</div>`
@@ -2074,57 +2148,37 @@ function setupUiChrome() {
     });
   }
 
-  const aboutBtn = document.getElementById("btn-about-data");
-  const aboutModal = document.getElementById("about-data-modal");
-  const closeAboutBtn = document.getElementById("btn-close-about");
-  if (aboutBtn && aboutModal) {
-    aboutBtn.addEventListener("click", () => {
-      if (typeof aboutModal.showModal === "function") {
-        aboutModal.showModal();
+  const bindDialogModal = (modalId, openBtnIds, closeBtnId) => {
+    const modal = document.getElementById(modalId);
+    if (!modal) return;
+    const openModal = () => {
+      if (typeof modal.showModal === "function") {
+        modal.showModal();
       } else {
-        aboutModal.setAttribute("open", "");
+        modal.setAttribute("open", "");
       }
-    });
-    closeAboutBtn?.addEventListener("click", () => {
-      if (typeof aboutModal.close === "function") {
-        aboutModal.close();
+    };
+    const closeModal = () => {
+      if (typeof modal.close === "function") {
+        modal.close();
       } else {
-        aboutModal.removeAttribute("open");
+        modal.removeAttribute("open");
       }
+    };
+    openBtnIds.forEach((id) => {
+      document.getElementById(id)?.addEventListener("click", openModal);
     });
-    aboutModal.addEventListener("click", (ev) => {
-      if (ev.target === aboutModal && typeof aboutModal.close === "function") {
-        aboutModal.close();
-      }
+    document.getElementById(closeBtnId)?.addEventListener("click", closeModal);
+    modal.addEventListener("click", (ev) => {
+      if (ev.target === modal) closeModal();
     });
-  }
-
-  const alertsGuideModal = document.getElementById("alerts-guide-modal");
-  const closeAlertsGuideBtn = document.getElementById("btn-close-alerts-guide");
-  const openAlertsGuide = () => {
-    if (!alertsGuideModal) return;
-    if (typeof alertsGuideModal.showModal === "function") {
-      alertsGuideModal.showModal();
-    } else {
-      alertsGuideModal.setAttribute("open", "");
-    }
   };
-  if (alertsGuideModal) {
-    document.getElementById("btn-alerts-guide")?.addEventListener("click", openAlertsGuide);
-    document.getElementById("btn-footer-alerts-guide")?.addEventListener("click", openAlertsGuide);
-    closeAlertsGuideBtn?.addEventListener("click", () => {
-      if (typeof alertsGuideModal.close === "function") {
-        alertsGuideModal.close();
-      } else {
-        alertsGuideModal.removeAttribute("open");
-      }
-    });
-    alertsGuideModal.addEventListener("click", (ev) => {
-      if (ev.target === alertsGuideModal && typeof alertsGuideModal.close === "function") {
-        alertsGuideModal.close();
-      }
-    });
-  }
+  bindDialogModal("about-data-modal", ["btn-about-data"], "btn-close-about");
+  bindDialogModal(
+    "alerts-guide-modal",
+    ["btn-alerts-guide", "btn-footer-alerts-guide"],
+    "btn-close-alerts-guide",
+  );
 
   const workspace = document.getElementById("workspace");
   const tabMap = document.getElementById("tab-mobile-map");
