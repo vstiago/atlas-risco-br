@@ -231,8 +231,17 @@ def test_eco_wbs_2_5_wave2_regressions() -> None:
         'id="mobile-legend-toggle"',
         'id="rain-sim-toggle"',
         'id="rain-sim-body"',
+        'id="btn-alerts-guide"',
+        'id="btn-footer-alerts-guide"',
+        'id="alerts-guide-modal"',
     ):
         assert required_id in index_html
+
+    for guide_token in ("40199", "Alerta Extremo", "Alerta Severo"):
+        assert guide_token in index_html
+    assert "zero-pii" not in index_html.lower()
+    for js_token in ("isPluvialInmetEvent", "isHeatwaveInmetEvent", "alert-instructions"):
+        assert js_token in app_js
 
     assert "Ecossistema BR ▾" in index_html
     assert '<nav class="eco-switcher-menu"' in index_html
@@ -356,7 +365,7 @@ sandbox.window.document = sandbox.document;
 const strippedCode = appCode.replace(/\\nbootstrap\\(\\)\\.catch[\\s\\S]*$/, "\\n");
 assert.notEqual(strippedCode, appCode, "Expected bootstrap() footer in app.js");
 const ctx = vm.runInNewContext(
-  strippedCode + "\\n;({ state, renderInspector, setupUiChrome })",
+  strippedCode + "\\n;({ state, renderInspector, setupUiChrome, isPluvialInmetEvent, isHeatwaveInmetEvent, escapeHtml })",
   sandbox,
 );
 
@@ -411,7 +420,53 @@ ctx.state.liveBundle = {
 ctx.renderInspector();
 assert.ok(outEl.innerHTML.includes("Limiar de chuva"));
 
-// 4. Desktop collapse followed by mobile rain toggle opens un-collapsed panel
+// 4. INMET classifier parity, apostrophe escaping, and non-pluvial heatwave UI wording
+assert.equal(ctx.isPluvialInmetEvent("Declínio de Temperatura"), false);
+assert.equal(ctx.isPluvialInmetEvent("Tempestade de Poeira"), false);
+assert.equal(ctx.isPluvialInmetEvent("Onda de Calor — ausência de chuva"), false);
+assert.equal(ctx.isPluvialInmetEvent("Onda de Calor", "Risco de chuva isolada"), false);
+assert.equal(ctx.isPluvialInmetEvent("Onda de Calor e Chuvas Intensas"), true);
+assert.equal(ctx.isHeatwaveInmetEvent("Onda de Calor e Chuvas Intensas"), true);
+assert.equal(ctx.escapeHtml("<img onerror='x'>"), "&lt;img onerror=&#39;x&#39;&gt;");
+
+ctx.state.liveBundle = {
+  alerts: {
+    offline_mode: false,
+    active_alerts: [
+      {
+        agency: "INMET",
+        event_type: "Onda de Calor",
+        severity: "extreme",
+        headline: "Onda de Calor — Grande Perigo",
+        onset_utc: "2026-12-20T15:00:00Z",
+        expires_utc: "2026-12-22T23:59:00Z",
+      },
+    ],
+    rain_conditions: { effective_24h_mm: 0, effective_3h_mm: 0, effective_72h_mm: 0 },
+  },
+};
+ctx.renderInspector();
+assert.ok(outEl.innerHTML.includes("Aviso Meteorológico (Não-Pluvial)"));
+assert.ok(outEl.innerHTML.includes("Onda de calor / térmico"));
+assert.ok(!outEl.innerHTML.includes("saia do local"));
+assert.ok(outEl.innerHTML.includes("tel:199"));
+assert.ok(outEl.innerHTML.includes("(BRT)"));
+
+// Mixed alert renders both Pluvial and thermal badges
+ctx.state.liveBundle.alerts.active_alerts = [
+  {
+    agency: "INMET",
+    event_type: "Onda de Calor e Chuvas Intensas",
+    severity: "high",
+    headline: "Onda de Calor e Chuvas Intensas — Perigo",
+  },
+];
+ctx.renderInspector();
+assert.ok(outEl.innerHTML.includes(">Pluvial<"));
+assert.ok(outEl.innerHTML.includes("Onda de calor / térmico"));
+assert.ok(outEl.innerHTML.includes("saia do local"));
+
+// 5. Desktop collapse followed by mobile rain toggle opens un-collapsed panel
 ctx.setupUiChrome();
 elements["rain-sim-toggle"].dispatch("click");
 assert.equal(elements["rain-sim-body"].hidden, true);
@@ -420,6 +475,16 @@ elements["mobile-rain-toggle"].dispatch("click");
 assert.equal(elements["rain-sim-panel"].classList.contains("is-open"), true);
 assert.equal(elements["rain-sim-body"].hidden, false);
 assert.equal(elements["rain-sim-panel"].classList.contains("is-collapsed"), false);
+
+// 6. Alerts guide modal open/close bindings
+elements["btn-alerts-guide"].dispatch("click");
+assert.equal(elements["alerts-guide-modal"].getAttribute("open"), "");
+elements["btn-close-alerts-guide"].dispatch("click");
+assert.equal(elements["alerts-guide-modal"].getAttribute("open"), null);
+elements["btn-footer-alerts-guide"].dispatch("click");
+assert.equal(elements["alerts-guide-modal"].getAttribute("open"), "");
+elements["alerts-guide-modal"].dispatch("click", { target: elements["alerts-guide-modal"] });
+assert.equal(elements["alerts-guide-modal"].getAttribute("open"), null);
 """
         proc = subprocess.run(
             [node_bin, "-e", harness, str(static_dir / "app.js")],

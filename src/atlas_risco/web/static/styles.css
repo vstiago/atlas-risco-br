@@ -983,6 +983,11 @@ body {
   padding-left: 1.15rem;
 }
 
+.about-modal-inner h3 {
+  margin: 12px 0 6px;
+  font-size: 0.9rem;
+}
+
 .about-modal a {
   color: var(--accent);
 }
@@ -996,6 +1001,29 @@ body {
   background: hsl(215, 25%, 24%);
   padding: 2px 7px;
   border-radius: 4px;
+}
+
+.emg-tag-btn {
+  color: inherit;
+  border: 1px solid hsla(0, 0%, 100%, 0.22);
+  font-size: inherit;
+  min-height: 28px;
+  cursor: pointer;
+}
+
+.emg-tag-btn:hover {
+  background: hsl(215, 28%, 31%);
+}
+
+.alert-meta,
+.alert-instructions {
+  margin-top: 3px;
+  font-size: 0.74rem;
+  color: var(--ink-muted, var(--ink));
+}
+
+.alert-instructions {
+  line-height: 1.38;
 }
 
 .search-input-wrap {

@@ -22,7 +22,7 @@ Ferramenta informativa **não-oficial** baseada em dados públicos compilados. A
 - Cobre todos os **5.573 municípios brasileiros (27 UFs)** diretamente no navegador, sem servidor backend.
 - **MapLibre GL JS + PMTiles v3** (`56.38 MB`, zooms `z3–z12`) para camadas vetoriais nacionais (setores de risco R3/R4, BATER, manchas ZAS/ZSS de barragens, escolas e unidades de saúde).
 - **DuckDB-Wasm sobre GeoParquet** via HTTP Range Requests (`37.87 MB` em 6 arquivos Parquet escalares: índice municipal, CEPs, histórico S2iD/DOU, barragens, equipamentos expostos e áreas mapeadas).
-- **Sobreposição Live a cada 3 horas** (`live_national.json` atualizado via GitHub Actions `0 */3 * * *`) com avisos CAP do INMET, alertas ativos e pluviômetros 24h do CEMADEN, além de simulador interativo de gatilho pluviométrico (`0–150 mm/24h`).
+- **Sobreposição Live a cada 3 horas** (`live_national.json` atualizado via GitHub Actions `0 */3 * * *`) com avisos CAP do INMET (separando eventos pluviais de avisos térmicos/não-pluviais como Onda de Calor, com contadores `active_inmet_pluvial_alerts_count` e `active_inmet_heatwave_alerts_count`), alertas ativos e pluviômetros 24h do CEMADEN, guia offline **Defesa Civil Alerta (Alerta Extremo, Alerta Severo, SMS 40199)** e simulador interativo de gatilho pluviométrico (`0–150 mm/24h`).
 
 ## Servidor MCP v2 (`stdio`, 6 tools estritamente read-only)
 

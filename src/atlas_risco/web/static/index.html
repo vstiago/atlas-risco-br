@@ -114,6 +114,7 @@
         <button type="button" class="util-btn" id="btn-font-inc" title="Aumentar fonte" aria-label="Aumentar tamanho do texto">A+</button>
       </div>
       <button type="button" class="util-btn" id="btn-theme-toggle" title="Alternar tema claro ou escuro">Tema: Auto</button>
+      <button type="button" class="util-btn" id="btn-alerts-guide">Guia de alertas</button>
       <button type="button" class="util-btn" id="btn-about-data">Sobre os dados</button>
     </div>
   </header>
@@ -243,8 +244,42 @@
     <a class="emg-pill" href="tel:199">Defesa Civil 199</a>
     <a class="emg-pill" href="tel:193">Bombeiros 193</a>
     <a class="emg-pill" href="tel:192">SAMU 192</a>
-    <span class="emg-tag">Defesa Civil Alerta (Cell Broadcast)</span>
+    <button type="button" class="emg-tag emg-tag-btn" id="btn-footer-alerts-guide">Defesa Civil Alerta · Guia</button>
   </footer>
+
+  <dialog id="alerts-guide-modal" class="about-modal" aria-labelledby="alerts-guide-title">
+    <div class="about-modal-inner">
+      <div class="about-modal-head">
+        <h2 id="alerts-guide-title">Guia de Alertas Oficiais e Verão</h2>
+        <button type="button" class="btn-ghost" id="btn-close-alerts-guide">Fechar</button>
+      </div>
+      <p>
+        Entenda os alertas emitidos gratuitamente pelos órgãos oficiais no Brasil (Cell Broadcast sem cadastro ou SMS 40199)
+        e como agir em episódios de chuva intensa ou calor extremo.
+      </p>
+      <h3>Defesa Civil Alerta (Cell Broadcast) e SMS 40199</h3>
+      <ul>
+        <li><strong>Alerta Extremo (vermelho):</strong> ameaça severa e iminente à vida. Toca som agudo e sobrepõe a tela mesmo no silencioso. Siga imediatamente orientações de evacuação ou abrigo.</li>
+        <li><strong>Alerta Severo (amarelo):</strong> risco significativo que exige preparação e atenção redobrada. Evite áreas sujeitas a alagamento ou encostas.</li>
+        <li><strong>SMS 40199:</strong> cadastro gratuito enviando apenas o CEP da sua área por SMS para o número <code>40199</code> (não é necessário usar aplicativo).</li>
+      </ul>
+      <h3>Cores dos Avisos do INMET</h3>
+      <ul>
+        <li><strong>Amarelo (Perigo Potencial):</strong> risco baixo de transtornos; acompanhe a previsão local.</li>
+        <li><strong>Laranja (Perigo):</strong> risco moderado a alto de danos, quedas de energia, alagamentos ou estresse térmico.</li>
+        <li><strong>Vermelho (Grande Perigo):</strong> fenômeno excepcional de grande intensidade; adote medidas imediatas de proteção.</li>
+      </ul>
+      <h3>Protocolos Rápidos de Verão</h3>
+      <ul>
+        <li><strong>Onda de calor:</strong> hidrate-se com frequência, evite exposição solar direta entre 10h e 16h, reduza esforço físico intenso e redobre cuidados com idosos, crianças e gestantes (SAMU <code>192</code>).</li>
+        <li><strong>Alagamento e enxurrada:</strong> nunca enfrente água em movimento a pé ou de carro; afaste-se de córregos e desligue a energia elétrica se a água avançar.</li>
+        <li><strong>Deslizamento de encosta:</strong> fique atento a rachaduras em paredes, portas emperrando, postes/árvores inclinados ou água barrenta descendo o morro — saia imediatamente e ligue <code>199</code> ou <code>193</code>.</li>
+      </ul>
+      <p class="caveat-box about-modal-note">
+        Em emergência imediata acione <strong>Defesa Civil (199)</strong>, <strong>Bombeiros (193)</strong> ou <strong>SAMU (192)</strong>.
+      </p>
+    </div>
+  </dialog>
 
   <dialog id="about-data-modal" class="about-modal" aria-labelledby="about-data-title">
     <div class="about-modal-inner">

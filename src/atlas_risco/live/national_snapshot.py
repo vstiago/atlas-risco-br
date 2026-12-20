@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from atlas_risco.http_client import fetch_json
+from atlas_risco.live.activation import is_heatwave_inmet_event, is_pluvial_inmet_event
 from atlas_risco.live.cache import fetch_with_ttl_cache
 from atlas_risco.live.cemaden import (
     CEMADEN_ALERTAS_URL,
@@ -220,6 +221,17 @@ def build_national_live_snapshot(
                 }
             )
 
+    inmet_pluvial_count = sum(
+        1
+        for al in inmet_alerts_by_id.values()
+        if is_pluvial_inmet_event(str(al.get("event_type") or ""), str(al.get("headline") or ""))
+    )
+    inmet_heatwave_count = sum(
+        1
+        for al in inmet_alerts_by_id.values()
+        if is_heatwave_inmet_event(str(al.get("event_type") or ""), str(al.get("headline") or ""))
+    )
+
     return {
         "generated_at_utc": now.isoformat(),
         "offline_mode": offline,
@@ -228,6 +240,8 @@ def build_national_live_snapshot(
         "summary": {
             "active_cemaden_alerts_count": active_cem_count,
             "active_inmet_alerts_count": len(inmet_alerts_by_id),
+            "active_inmet_pluvial_alerts_count": inmet_pluvial_count,
+            "active_inmet_heatwave_alerts_count": inmet_heatwave_count,
             "reporting_gauges_count": len(gauge_features),
             "gauges_over_30mm_count": over_30,
             "gauges_over_50mm_count": over_50,
