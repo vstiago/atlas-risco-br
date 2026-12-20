@@ -296,12 +296,26 @@ function buildAtlasReportData() {
     : 0;
   const reconCount = Number(hist.federal_recognitions_count || 0);
 
-  const highlights = [
+  const highlights = [];
+  if (state.selectedPointReport) {
+    const pt = state.selectedPointReport;
+    const ptHits = Array.isArray(pt.structural_hazards) ? pt.structural_hazards : [];
+    if (pt.in_mapped_high_risk_area) {
+      const tier = labelFrom(RISK_TIER_LABELS, pt.highest_structural_risk, "Alto Risco");
+      highlights.push(`Ponto consultado: Em área de alto risco (${tier})`);
+    } else if (ptHits.length > 0) {
+      highlights.push(`Ponto consultado: ${ptHits.length} área(s) de risco no entorno`);
+    } else {
+      highlights.push("Ponto consultado: Fora de área mapeada de alto risco");
+    }
+  }
+  highlights.push(
     `Situação: ${semText}`,
     `Chuva 24h: ${rainText} · Alertas ativos: ${alertsCount}`,
     `Áreas mapeadas: ${fmtNum(hazardsCount)} · Escolas/Saúde em risco: ${fmtNum(facInside)}`,
     `Pop. em áreas R3/R4/ZAS: ${fmtNum(popHigh)} · Emergência: 199 / 193 / 192`,
-  ];
+  );
+  highlights.splice(4);
   const legalBasis =
     "Informativo não-oficial. Emergência: Defesa Civil 199 · Bombeiros 193 · SAMU 192.";
   const plainSummary = [

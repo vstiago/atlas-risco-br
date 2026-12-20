@@ -261,6 +261,7 @@ body {
 .city-select {
   padding: 5px 8px;
   min-height: 32px;
+  min-width: 170px;
   max-width: 220px;
   border-radius: 6px;
   border: 1px solid var(--border);
@@ -1018,6 +1019,7 @@ body {
     display: none;
   }
   .city-select {
+    min-width: 140px;
     max-width: 165px;
   }
   .search-form {
@@ -1039,6 +1041,7 @@ body {
     gap: 6px;
   }
   .city-select {
+    min-width: 145px;
     max-width: 170px;
   }
   .mobile-view-tabs {
@@ -1067,6 +1070,7 @@ body {
     display: flex;
   }
   .map-overlay-bottom {
+    bottom: 38px;
     flex-direction: column;
     align-items: stretch;
     gap: 8px;

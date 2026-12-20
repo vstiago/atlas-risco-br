@@ -90,28 +90,97 @@ export function collectPanelParameters(
   return items;
 }
 
+const BOILERPLATE_LINE_RE =
+  /^(?:Privacidade:\s*Sem cadastro|Exibidas:\s*\d+|Censo INEP:\s*\d+|Edições válidas:\s*\d+|Modalidades avaliadas:\s*\S+|Pacotes locais:\s*\d+|Estratégia 1ª|use os botões)/i;
+
+function extractLabelValue(node) {
+  if (!node || typeof node.querySelector !== "function") return "";
+  const lbl = cleanText(
+    node.querySelector(".kpi-label, .metric-label, [data-share-label]")?.textContent,
+  );
+  const val = cleanText(
+    node.querySelector(".kpi-val, .kpi-value, .metric-val, .metric-value, [data-share-value]")
+      ?.textContent,
+  );
+  if (lbl && val) {
+    return `${lbl.replace(/:$/, "")}: ${val}`;
+  }
+  return "";
+}
+
+function extractOfferLine(node) {
+  if (!node || typeof node.querySelector !== "function") return "";
+  const title = cleanText(
+    node.querySelector("h3, h4, .offer-title, strong")?.textContent,
+  );
+  const meta = cleanText(node.querySelector(".offer-meta")?.textContent);
+  const badges = [];
+  if (typeof node.querySelectorAll === "function") {
+    for (const b of node.querySelectorAll(".badge")) {
+      const t = cleanText(b.textContent);
+      if (t && badges.length < 2) badges.push(t);
+    }
+  }
+  const head = [title, meta].filter(Boolean).join(" — ");
+  if (head) {
+    return badges.length > 0 ? `${head} (${badges.join(" · ")})` : head;
+  }
+  return cleanText(node.textContent);
+}
+
 export function extractResultLines(
   resultEl,
-  { ignoreContainerSelector = "[data-report-toolbar]", maxLines = 28 } = {},
+  {
+    ignoreContainerSelector = "[data-report-toolbar]",
+    maxLines = 28,
+    skipBoilerplate = false,
+    includeHeader = true,
+  } = {},
 ) {
   if (!resultEl) return [];
   const lines = [];
   const seen = new Set();
+  const push = (raw) => {
+    const txt = cleanText(raw);
+    if (!txt || txt.length < 3 || seen.has(txt)) return;
+    if (skipBoilerplate && BOILERPLATE_LINE_RE.test(txt)) return;
+    seen.add(txt);
+    lines.push(txt);
+  };
+
   const blocks = resultEl.querySelectorAll
-    ? resultEl.querySelectorAll("h3, h4, p, .metric-card, .metric-box, .kpi-box, .offer-card, .alert-box, li")
+    ? resultEl.querySelectorAll(
+        "[data-share-highlight], h3, h4, p, .metric-card, .metric-box, .kpi-box, .offer-card, .offer-item, .alert-box, li",
+      )
     : [];
   for (const node of blocks) {
     if (ignoreContainerSelector && node.closest?.(ignoreContainerSelector)) continue;
+    if (node.getAttribute?.("data-share-skip") === "true" || node.closest?.('[data-share-skip="true"]')) {
+      continue;
+    }
+    if (!includeHeader && node.closest?.(".sheet-header")) continue;
     if (node.closest?.("details:not([open])")) continue;
-    const txt = cleanText(node.textContent);
-    if (!txt || txt.length < 3 || seen.has(txt)) continue;
-    seen.add(txt);
-    lines.push(txt);
+
+    // Avoid duplicating child nodes inside already structured containers
+    const tag = String(node.tagName || "").toUpperCase();
+    const isSubNode =
+      (tag === "H3" || tag === "H4" || tag === "P" || tag === "LI") &&
+      node.closest?.(".offer-item, .offer-card, .kpi-box, .metric-box, .metric-card");
+    if (isSubNode) continue;
+
+    const lv = extractLabelValue(node);
+    if (lv) {
+      push(lv);
+    } else if (node.classList?.contains?.("offer-item") || node.classList?.contains?.("offer-card")) {
+      push(extractOfferLine(node));
+    } else {
+      push(node.textContent);
+    }
     if (lines.length >= maxLines) break;
   }
   if (lines.length === 0) {
     const fallback = cleanText(resultEl.textContent);
-    if (fallback) lines.push(fallback);
+    if (fallback) push(fallback);
   }
   return lines;
 }

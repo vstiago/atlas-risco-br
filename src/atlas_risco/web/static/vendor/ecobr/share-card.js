@@ -121,11 +121,42 @@ export function stripOpaqueShareFragmentToken(rawUrl) {
   return `${beforeHash}#${hashPart}`;
 }
 
+const DEFAULT_DISCLAIMER = "Cálculo informativo feito no seu aparelho, sem cadastro.";
+
+function compactCompetencia(raw) {
+  const cleaned = cleanLine(raw, 80);
+  if (!cleaned) return "";
+  if (cleaned.length <= 30) return cleaned;
+  const beforeParen = cleaned.split(" (")[0].trim();
+  if (beforeParen && beforeParen.length <= 30) {
+    const tagMatch = cleaned.match(/\[[^\]]+\]/);
+    if (tagMatch && beforeParen.length + tagMatch[0].length + 1 <= 34) {
+      return `${beforeParen} ${tagMatch[0]}`;
+    }
+    return beforeParen;
+  }
+  const cut = cleaned.slice(0, 30);
+  const lastSpace = cut.lastIndexOf(" ");
+  return lastSpace > 12 ? cut.slice(0, lastSpace).trimEnd() : cut.trimEnd();
+}
+
+function wrapWordSafe(text, maxLen = 140) {
+  const normalized = String(text ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!normalized) return "";
+  if (normalized.length <= maxLen) return normalized;
+  const cut = normalized.slice(0, maxLen - 1);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > maxLen * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
+
 export function buildSafeCardPayload({
   siteId = "direitos",
   appName = "",
   slug = "",
   title = "",
+  subtitle = "",
   category = "Simulador Cívico Offline",
   competencia = "",
   highlights = [],
@@ -137,14 +168,16 @@ export function buildSafeCardPayload({
   const resolvedApp = cleanLine(appName || pal.appName, 40) || "Ecossistema Aberto BR";
   const safeSlug = String(slug || "").replace(/[^a-z0-9-]/gi, "");
   const safeTitle = cleanLine(title, 92) || resolvedApp;
+  const safeSubtitle = wrapWordSafe(subtitle, 120);
   const safeCategory = cleanLine(category, 48) || "Simulador Cívico Offline";
-  const safeComp = cleanLine(competencia, 32);
-  const safeLegal = cleanLine(legalBasis, 110);
+  const safeComp = compactCompetencia(competencia);
+  const safeLegal = wrapWordSafe(legalBasis, 140);
   const base = defaultBaseUrl || pal.defaultBaseUrl;
 
   const urlForPiiCheck = stripOpaqueShareFragmentToken(shareUrl);
   const piiReason = containsPiiInInput({
     title: safeTitle,
+    subtitle: safeSubtitle,
     category: safeCategory,
     competencia: safeComp,
     legalBasis: safeLegal,
@@ -164,9 +197,10 @@ export function buildSafeCardPayload({
 
   const cleanHighlights = [];
   for (const rawLine of Array.isArray(highlights) ? highlights : []) {
-    const line = cleanLine(rawLine, 108);
+    const line = wrapWordSafe(rawLine, 124);
     if (!line || line.length < 4) continue;
     if (/Compartilhar|Imprimir|Protocolo|Copiar Resumo|Salvar Cartão/i.test(line)) continue;
+    if (/^(?:Privacidade:\s*Sem cadastro|use os botões)/i.test(line)) continue;
     if (containsPiiInInput(line)) continue;
     if (!cleanHighlights.includes(line)) {
       cleanHighlights.push(line);
@@ -175,7 +209,7 @@ export function buildSafeCardPayload({
   }
 
   if (cleanHighlights.length === 0) {
-    cleanHighlights.push("Cálculo informativo feito no seu aparelho, sem cadastro.");
+    cleanHighlights.push(DEFAULT_DISCLAIMER);
   }
 
   const routeHost = base.replace(/^https?:\/\//, "").replace(/\/$/, "");
@@ -188,11 +222,11 @@ export function buildSafeCardPayload({
       appName: resolvedApp,
       slug: safeSlug,
       title: safeTitle,
+      subtitle: safeSubtitle,
       category: safeCategory,
       competencia: safeComp,
       highlights: cleanHighlights,
-      legalBasis:
-        safeLegal || "Cálculo informativo feito no seu aparelho, sem cadastro.",
+      legalBasis: safeLegal || DEFAULT_DISCLAIMER,
       qrUrl: safeUrl,
       routeLabel,
     },
@@ -222,6 +256,54 @@ function drawQrOnCanvas(ctx, url, boxX, boxY, boxSize, pal, fallbackUrl) {
       }
     }
   }
+}
+
+function drawHighlightLine(ctx, line, x, y, maxWidth, fontSize, sans, maxLines) {
+  const colonIdx = line.indexOf(": ");
+  if (colonIdx > 1 && colonIdx <= 36) {
+    const label = line.slice(0, colonIdx + 1);
+    const rest = line.slice(colonIdx + 1);
+    ctx.font = `700 ${fontSize}px ${sans}`;
+    const labelW = ctx.measureText(label).width;
+    if (labelW < maxWidth * 0.65) {
+      ctx.fillStyle = "#182430";
+      ctx.fillText(label, x, y);
+      ctx.font = `500 ${fontSize}px ${sans}`;
+      const firstLineRest = rest.trimStart();
+      const firstAvail = maxWidth - labelW - 6;
+      if (ctx.measureText(firstLineRest).width <= firstAvail) {
+        ctx.fillText(firstLineRest, x + labelW + 6, y);
+        return;
+      }
+      const words = firstLineRest.split(" ");
+      let first = "";
+      let consumed = 0;
+      for (const w of words) {
+        const cand = first ? `${first} ${w}` : w;
+        if (ctx.measureText(cand).width <= firstAvail || !first) {
+          first = cand;
+          consumed += 1;
+        } else {
+          break;
+        }
+      }
+      if (ctx.measureText(first).width <= firstAvail) {
+        ctx.fillText(first, x + labelW + 6, y);
+        const tail = words.slice(consumed).join(" ");
+        if (tail && maxLines > 1) {
+          const restLines = wrapCanvasLines(ctx, tail, maxWidth, maxLines - 1);
+          const lh = fontSize + 6;
+          restLines.forEach((rl, i) => ctx.fillText(rl, x, y + lh * (i + 1)));
+        }
+        return;
+      }
+    }
+  }
+  ctx.font = `500 ${fontSize}px ${sans}`;
+  ctx.fillStyle = "#182430";
+  const hLines = wrapCanvasLines(ctx, line, maxWidth, maxLines);
+  const lh = fontSize + 6;
+  hLines.forEach((hl, i) => ctx.fillText(hl, x, y + lh * i));
 }
 
 export function renderResultCardToCanvas(
@@ -264,50 +346,76 @@ export function renderResultCardToCanvas(
   const badgeText = payload.competencia
     ? `SEM CADASTRO · ${payload.competencia.toUpperCase()}`
     : "100% NO APARELHO · PRIVADO";
-  ctx.font = `700 ${isLandscape ? 16 : 18}px ${sans}`;
-  const bw = ctx.measureText(badgeText).width + 28;
+  ctx.font = `700 ${isLandscape ? 15 : 16}px ${sans}`;
+  const maxBadgeW = contentW * 0.56;
+  let shownBadge = badgeText;
+  while (ctx.measureText(shownBadge).width + 28 > maxBadgeW && shownBadge.length > 16) {
+    shownBadge = `${shownBadge.slice(0, -2).trimEnd()}…`;
+  }
+  const bw = ctx.measureText(shownBadge).width + 28;
   roundRect(ctx, innerRight - bw, pad + 26, bw, 36, 18, pal.accentSoft, pal.accentBorder, 2);
   ctx.fillStyle = pal.accentInk;
-  ctx.fillText(badgeText, innerRight - bw + 14, pad + 35);
+  ctx.fillText(shownBadge, innerRight - bw + 14, pad + 36);
 
-  ctx.font = `600 ${isLandscape ? 18 : 20}px ${sans}`;
+  ctx.font = `600 ${isLandscape ? 17 : 19}px ${sans}`;
   ctx.fillStyle = "#556474";
   ctx.fillText(String(payload.category || "").toUpperCase(), x0, pad + (isLandscape ? 62 : 70));
 
-  const titleSize = isLandscape ? 34 : 44;
+  const titleSize = isLandscape ? 32 : 42;
   ctx.font = `700 ${titleSize}px ${serif}`;
   ctx.fillStyle = "#182430";
   const titleLines = wrapCanvasLines(ctx, payload.title, contentW, 2);
-  let y = pad + (isLandscape ? 94 : 114);
+  let y = pad + (isLandscape ? 92 : 110);
   for (const line of titleLines) {
     ctx.fillText(line, x0, y);
     y += titleSize + 8;
   }
 
-  const qrSize = isLandscape ? 156 : 184;
-  const listWidth = isLandscape ? contentW - qrSize - 28 : contentW;
-  const boxHeight = isLandscape ? 60 : 112;
-  const gap = isLandscape ? 10 : 16;
-  y += isLandscape ? 10 : 24;
+  if (payload.subtitle) {
+    ctx.font = `600 ${isLandscape ? 18 : 22}px ${sans}`;
+    ctx.fillStyle = pal.accentInk;
+    const subLines = wrapCanvasLines(ctx, payload.subtitle, contentW, 1);
+    for (const sl of subLines) {
+      ctx.fillText(sl, x0, y + 2);
+      y += isLandscape ? 26 : 32;
+    }
+  }
 
+  const qrSize = isLandscape ? 152 : 184;
+  const listWidth = isLandscape ? contentW - qrSize - 28 : contentW;
   const maxBoxes = isLandscape ? 3 : 4;
+  const footerReserve = isLandscape ? 108 : qrSize + 52;
+  const availH = height - pad - footerReserve - (y + (isLandscape ? 10 : 20));
+  const gap = isLandscape ? 10 : 14;
+  const boxHeight = Math.max(
+    isLandscape ? 58 : 96,
+    Math.min(isLandscape ? 72 : 116, Math.floor((availH - gap * (maxBoxes - 1)) / maxBoxes)),
+  );
+  y += isLandscape ? 10 : 20;
+
   const shown = (payload.highlights || []).slice(0, maxBoxes);
-  ctx.font = `500 ${isLandscape ? 19 : 25}px ${sans}`;
+  const hlFontSize = isLandscape ? 18 : 23;
   for (const item of shown) {
     roundRect(ctx, x0, y, listWidth, boxHeight, 12, "#F3EFE6", "#E2DACB", 1.5);
-    ctx.fillStyle = "#182430";
-    const hLines = wrapCanvasLines(ctx, item, listWidth - 36, isLandscape ? 2 : 3);
-    let ly = y + (isLandscape ? 10 : 18);
-    for (const hl of hLines) {
-      ctx.fillText(hl, x0 + 18, ly);
-      ly += isLandscape ? 22 : 30;
-    }
+    drawHighlightLine(
+      ctx,
+      item,
+      x0 + 18,
+      y + (isLandscape ? 12 : 18),
+      listWidth - 36,
+      hlFontSize,
+      sans,
+      isLandscape ? 2 : 3,
+    );
     y += boxHeight + gap;
   }
 
+  const showSeparateDisclaimer =
+    cleanLine(payload.legalBasis, 200).toLowerCase() !== DEFAULT_DISCLAIMER.toLowerCase();
+
   if (isLandscape) {
     const qrX = innerRight - qrSize;
-    const qrY = pad + 196;
+    const qrY = pad + 190;
     drawQrOnCanvas(ctx, payload.qrUrl, qrX, qrY, qrSize, pal, pal.defaultBaseUrl);
     ctx.font = `600 14px ${sans}`;
     ctx.fillStyle = "#556474";
@@ -320,21 +428,19 @@ export function renderResultCardToCanvas(
 
     ctx.font = `400 16px ${sans}`;
     ctx.fillStyle = "#3D4C5C";
-    const basisLines = wrapCanvasLines(ctx, payload.legalBasis, contentW, 2);
+    const basisLines = wrapCanvasLines(ctx, payload.legalBasis, contentW - qrSize - 24, 2);
     let by = footerY + 26;
     for (const bl of basisLines) {
       ctx.fillText(bl, x0, by);
       by += 20;
     }
-    ctx.font = `600 15px ${sans}`;
-    ctx.fillStyle = "#556474";
-    ctx.fillText(
-      "Cálculo informativo feito no seu aparelho, sem cadastro.",
-      x0,
-      footerY + 68,
-    );
+    if (showSeparateDisclaimer) {
+      ctx.font = `600 14px ${sans}`;
+      ctx.fillStyle = "#556474";
+      ctx.fillText(DEFAULT_DISCLAIMER, x0, footerY + 70);
+    }
   } else {
-    const footerY = height - pad - qrSize - 28;
+    const footerY = height - pad - qrSize - 24;
     drawQrOnCanvas(ctx, payload.qrUrl, x0, footerY, qrSize, pal, pal.defaultBaseUrl);
     const textX = x0 + qrSize + 24;
     const textW = innerRight - textX;
@@ -342,17 +448,19 @@ export function renderResultCardToCanvas(
     ctx.fillStyle = pal.accentInk;
     ctx.fillText(payload.routeLabel || pal.defaultBaseUrl, textX, footerY + 12);
 
-    ctx.font = `400 19px ${sans}`;
+    ctx.font = `400 18px ${sans}`;
     ctx.fillStyle = "#3D4C5C";
     const basisLines = wrapCanvasLines(ctx, payload.legalBasis, textW, 3);
     let by = footerY + 48;
     for (const bl of basisLines) {
       ctx.fillText(bl, textX, by);
-      by += 26;
+      by += 25;
     }
-    ctx.font = `600 17px ${sans}`;
-    ctx.fillStyle = "#556474";
-    ctx.fillText("Cálculo informativo feito no seu aparelho, sem cadastro.", textX, footerY + qrSize - 24);
+    if (showSeparateDisclaimer) {
+      ctx.font = `600 16px ${sans}`;
+      ctx.fillStyle = "#556474";
+      ctx.fillText(DEFAULT_DISCLAIMER, textX, footerY + qrSize - 24);
+    }
   }
 
   return canvas;
