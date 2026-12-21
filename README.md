@@ -193,8 +193,10 @@ risco dados verificar
 Infraestrutura cívica aberta, determinística e Zero-PII para o Brasil (CLI + SDK Python + MCP):
 
 * **[`vstiago/direitos-br`](https://github.com/vstiago/direitos-br)** — Motor determinístico, zero-PII e servidor MCP (SDK v2) para direitos e benefícios sociais federais do Brasil.
-* **[`vstiago/atlas-risco-br`](https://github.com/vstiago/atlas-risco-br)** — Motor determinístico, local-first e servidor MCP (SDK v2) para risco climático e de desastres no Brasil (`GeoParquet 1.1` / `DuckDB` + alertas CEMADEN/INMET).
 * **[`vstiago/mei-br`](https://github.com/vstiago/mei-br)** — Hub determinístico, offline e zero-PII para MEI e ME no Brasil (LC 123/2006, LC 238/2026 e CGSN 196/198) em PWA, CLI, API REST e MCP.
+* **[`vstiago/estudante-br`](https://github.com/vstiago/estudante-br)** — Plataforma 100% offline e zero-PII para estudantes (SISU, Cotas, FIES, ProUni, Técnico/CNCT, Básica/IDEB, Pós/Sucupira, Estágio e Meia-Entrada).
+* **[`vstiago/saude-br`](https://github.com/vstiago/saude-br)** — Ferramentas offline e zero-PII (estritamente não médicas) para acesso ao SUS, ANVISA/CMED, Farmácia Popular, checklists LME/PCDT, planos ANS (Rol TUSS/DUT), PNI 2026 e direitos do paciente.
+* **[`vstiago/atlas-risco-br`](https://github.com/vstiago/atlas-risco-br)** — Motor determinístico, local-first e servidor MCP (SDK v2) para risco climático e de desastres no Brasil (`GeoParquet 1.1` / `DuckDB` + alertas CEMADEN/INMET).
 
 ## License & Data Attribution
 
