@@ -13,6 +13,10 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
+      - name: Setup Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
       - name: Install dependencies (without heavy geocode extra)
         run: uv sync --frozen --extra dev --extra etl
       - name: Check ecobr-kit vendored web assets
@@ -23,6 +27,10 @@ jobs:
         run: uv run ruff check src tests scripts && uv run ruff format --check scripts
       - name: Typecheck with mypy
         run: uv run mypy src tests scripts
+      - name: Check JS syntax with Node
+        run: node --check src/atlas_risco/web/static/app.js src/atlas_risco/web/static/duckdb_client.js src/atlas_risco/web/static/ecobr-bridge.js
+      - name: Typecheck JS with TypeScript (JSDoc)
+        run: npx --yes -p typescript@5.8.3 tsc -p jsconfig.json --noEmit
       - name: Run offline unit & integration suite
         env:
           ATLAS_RISCO_OFFLINE: "1"

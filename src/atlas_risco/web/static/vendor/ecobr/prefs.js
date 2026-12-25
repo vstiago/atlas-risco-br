@@ -1,24 +1,91 @@
+// @ts-check
 /**
  * Gerenciador compartilhado de preferências de tema (claro/escuro/automático) e escala de fonte.
  */
 
+/** @typedef {"auto" | "light" | "dark"} ThemeMode */
+/** @typedef {"light" | "dark"} EffectiveTheme */
+/** @typedef {"sm" | "md" | "lg" | "xl"} FontScale */
+/** @typedef {{ mode: ThemeMode, resolved: EffectiveTheme }} ThemeState */
+
+/**
+ * @typedef {object} PrefsStorageLike
+ * @property {(key: string) => string | null} getItem
+ * @property {(key: string, value: string) => void} setItem
+ * @property {(key: string) => void} removeItem
+ */
+
+/**
+ * @typedef {object} PrefsWindowLike
+ * @property {PrefsStorageLike | null} [localStorage]
+ * @property {Document | null} [document]
+ * @property {(query: string) => { matches: boolean, addEventListener?: (type: string, listener: EventListenerOrEventListenerObject) => void, removeEventListener?: (type: string, listener: EventListenerOrEventListenerObject) => void }} [matchMedia]
+ * @property {(event: Event) => boolean} [dispatchEvent]
+ * @property {typeof CustomEvent} [CustomEvent]
+ * @property {(type: string, listener: (evt: Event) => void) => void} [addEventListener]
+ * @property {(type: string, listener: (evt: Event) => void) => void} [removeEventListener]
+ */
+
+/**
+ * @typedef {object} EcoPrefsOptions
+ * @property {"tri" | "binary"} [cycle]
+ * @property {string} [legacyThemeKey]
+ * @property {string} [legacyFontKey]
+ * @property {HTMLElement | null} [themeButton]
+ * @property {HTMLElement | null} [fontDecBtn]
+ * @property {HTMLElement | null} [fontResetBtn]
+ * @property {HTMLElement | null} [fontIncBtn]
+ * @property {((state: ThemeState) => void) | null} [onThemeChange]
+ * @property {PrefsWindowLike | Window | null} [win]
+ * @property {Document | null} [doc]
+ */
+
+/**
+ * @typedef {object} EcoPrefsController
+ * @property {() => ThemeMode} getThemeMode
+ * @property {() => EffectiveTheme} getResolvedTheme
+ * @property {(nextMode: ThemeMode | string, opts?: { persist?: boolean }) => ThemeState} setThemeMode
+ * @property {() => ThemeState} cycleTheme
+ * @property {() => FontScale} getFontScale
+ * @property {(nextScale: FontScale | string, opts?: { persist?: boolean }) => FontScale} setFontScale
+ * @property {(delta: number) => FontScale} stepFontScale
+ * @property {() => void} syncFromStorage
+ * @property {() => void} destroy
+ */
+
 export const ECO_THEME_KEY = "ecobr:theme";
 export const ECO_FONT_KEY = "ecobr:font";
+/** @type {readonly FontScale[]} */
 export const FONT_SCALES = ["sm", "md", "lg", "xl"];
 export const THEME_EVENT = "ecobr:theme-change";
 
+/** @type {Set<string>} */
 const THEME_MODES = new Set(["auto", "light", "dark"]);
+/** @type {Set<string>} */
 const FONT_SCALE_SET = new Set(FONT_SCALES);
 
+/**
+ * @param {string | null | undefined} raw
+ * @returns {string}
+ */
 function cleanStored(raw) {
   return String(raw ?? "").trim().replace(/^["']+|["']+$/g, "");
 }
 
+/**
+ * @param {PrefsWindowLike | Window | null | undefined} win
+ * @returns {PrefsWindowLike | null}
+ */
 function getWindow(win) {
-  if (win) return win;
+  if (win) return /** @type {PrefsWindowLike} */ (win);
   return typeof window !== "undefined" ? window : null;
 }
 
+/**
+ * @param {Document | null | undefined} doc
+ * @param {PrefsWindowLike | Window | null | undefined} win
+ * @returns {Document | null}
+ */
 function getDocument(doc, win) {
   if (doc) return doc;
   const w = getWindow(win);
@@ -26,6 +93,11 @@ function getDocument(doc, win) {
   return typeof document !== "undefined" ? document : null;
 }
 
+/**
+ * @param {PrefsWindowLike | null} w
+ * @param {string} key
+ * @returns {string}
+ */
 function safeReadStorage(w, key) {
   if (!w?.localStorage || !key) return "";
   try {
@@ -35,6 +107,12 @@ function safeReadStorage(w, key) {
   }
 }
 
+/**
+ * @param {PrefsWindowLike | null} w
+ * @param {string} key
+ * @param {string} value
+ * @returns {void}
+ */
 function safeWriteStorage(w, key, value) {
   if (!w?.localStorage || !key) return;
   try {
@@ -44,6 +122,11 @@ function safeWriteStorage(w, key, value) {
   }
 }
 
+/**
+ * @param {PrefsWindowLike | null} w
+ * @param {string} key
+ * @returns {void}
+ */
 function safeRemoveStorage(w, key) {
   if (!w?.localStorage || !key) return;
   try {
@@ -53,6 +136,10 @@ function safeRemoveStorage(w, key) {
   }
 }
 
+/**
+ * @param {{ win?: PrefsWindowLike | Window | null, legacyThemeKey?: string }} [options]
+ * @returns {ThemeMode}
+ */
 export function getStoredTheme({ win = null, legacyThemeKey = "" } = {}) {
   const w = getWindow(win);
   const direct = safeReadStorage(w, ECO_THEME_KEY);
@@ -64,6 +151,11 @@ export function getStoredTheme({ win = null, legacyThemeKey = "" } = {}) {
   return "auto";
 }
 
+/**
+ * @param {ThemeMode | string} [mode="auto"]
+ * @param {PrefsWindowLike | Window | null} [win=null]
+ * @returns {EffectiveTheme}
+ */
 export function resolveEffectiveTheme(mode = "auto", win = null) {
   if (mode === "light" || mode === "dark") return mode;
   const w = getWindow(win);
@@ -77,8 +169,13 @@ export function resolveEffectiveTheme(mode = "auto", win = null) {
   return "light";
 }
 
+/**
+ * @param {ThemeMode | string} [mode="auto"]
+ * @param {{ doc?: Document | null, win?: PrefsWindowLike | Window | null, themeButton?: HTMLElement | null, onThemeChange?: ((state: ThemeState) => void) | null }} [options]
+ * @returns {ThemeState}
+ */
 export function applyThemeMode(mode = "auto", { doc = null, win = null, themeButton = null, onThemeChange = null } = {}) {
-  const normalized = THEME_MODES.has(mode) ? mode : "auto";
+  const normalized = /** @type {ThemeMode} */ (THEME_MODES.has(mode) ? mode : "auto");
   const w = getWindow(win);
   const d = getDocument(doc, w);
   const root = d?.documentElement;
@@ -93,6 +190,7 @@ export function applyThemeMode(mode = "auto", { doc = null, win = null, themeBut
 
   const resolved = resolveEffectiveTheme(normalized, w);
   if (themeButton) {
+    /** @type {Record<ThemeMode, string>} */
     const labelMap = {
       auto: "Tema: Auto",
       dark: "Tema: Escuro",
@@ -118,22 +216,31 @@ export function applyThemeMode(mode = "auto", { doc = null, win = null, themeBut
   return { mode: normalized, resolved };
 }
 
+/**
+ * @param {{ win?: PrefsWindowLike | Window | null, legacyFontKey?: string }} [options]
+ * @returns {FontScale}
+ */
 export function getStoredFontScale({ win = null, legacyFontKey = "" } = {}) {
   const w = getWindow(win);
   const direct = safeReadStorage(w, ECO_FONT_KEY);
-  if (FONT_SCALE_SET.has(direct)) return direct;
+  if (FONT_SCALE_SET.has(direct)) return /** @type {FontScale} */ (direct);
   if (legacyFontKey) {
     const legacy = safeReadStorage(w, legacyFontKey);
-    if (FONT_SCALE_SET.has(legacy)) return legacy;
+    if (FONT_SCALE_SET.has(legacy)) return /** @type {FontScale} */ (legacy);
   }
   return "md";
 }
 
+/**
+ * @param {FontScale | string} [scale="md"]
+ * @param {{ doc?: Document | null, win?: PrefsWindowLike | Window | null, fontDecBtn?: HTMLElement | null, fontResetBtn?: HTMLElement | null, fontIncBtn?: HTMLElement | null }} [options]
+ * @returns {FontScale}
+ */
 export function applyFontScale(
   scale = "md",
   { doc = null, win = null, fontDecBtn = null, fontResetBtn = null, fontIncBtn = null } = {},
 ) {
-  const normalized = FONT_SCALE_SET.has(scale) ? scale : "md";
+  const normalized = /** @type {FontScale} */ (FONT_SCALE_SET.has(scale) ? scale : "md");
   const w = getWindow(win);
   const d = getDocument(doc, w);
   const root = d?.documentElement;
@@ -143,10 +250,11 @@ export function applyFontScale(
 
   const idx = FONT_SCALES.indexOf(normalized);
   if (fontDecBtn) {
-    fontDecBtn.disabled = idx <= 0;
+    /** @type {HTMLElement & { disabled?: boolean }} */ (fontDecBtn).disabled = idx <= 0;
   }
   if (fontIncBtn) {
-    fontIncBtn.disabled = idx >= FONT_SCALES.length - 1;
+    /** @type {HTMLElement & { disabled?: boolean }} */ (fontIncBtn).disabled =
+      idx >= FONT_SCALES.length - 1;
   }
   if (fontResetBtn) {
     const isDefault = normalized === "md";
@@ -156,6 +264,10 @@ export function applyFontScale(
   return normalized;
 }
 
+/**
+ * @param {EcoPrefsOptions} [options]
+ * @returns {EcoPrefsController}
+ */
 export function initEcoPrefs({
   cycle = "tri",
   legacyThemeKey = "",
@@ -180,8 +292,13 @@ export function initEcoPrefs({
   const renderFont = () =>
     applyFontScale(currentFont, { doc: d, win: w, fontDecBtn, fontResetBtn, fontIncBtn });
 
+  /**
+   * @param {ThemeMode | string} nextMode
+   * @param {{ persist?: boolean }} [opts]
+   * @returns {ThemeState}
+   */
   const setThemeMode = (nextMode, { persist = true } = {}) => {
-    currentTheme = THEME_MODES.has(nextMode) ? nextMode : "auto";
+    currentTheme = /** @type {ThemeMode} */ (THEME_MODES.has(nextMode) ? nextMode : "auto");
     if (persist) {
       if (currentTheme === "light" || currentTheme === "dark") {
         safeWriteStorage(w, ECO_THEME_KEY, currentTheme);
@@ -195,8 +312,13 @@ export function initEcoPrefs({
     return renderTheme();
   };
 
+  /**
+   * @param {FontScale | string} nextScale
+   * @param {{ persist?: boolean }} [opts]
+   * @returns {FontScale}
+   */
   const setFontScale = (nextScale, { persist = true } = {}) => {
-    currentFont = FONT_SCALE_SET.has(nextScale) ? nextScale : "md";
+    currentFont = /** @type {FontScale} */ (FONT_SCALE_SET.has(nextScale) ? nextScale : "md");
     if (persist) {
       if (currentFont === "md") {
         safeRemoveStorage(w, ECO_FONT_KEY);
@@ -216,12 +338,17 @@ export function initEcoPrefs({
       return setThemeMode(resolved === "dark" ? "light" : "dark");
     }
     const osPrefersDark = resolveEffectiveTheme("auto", w) === "dark";
+    /** @type {ThemeMode[]} */
     const order = osPrefersDark ? ["auto", "light", "dark"] : ["auto", "dark", "light"];
     const idx = order.indexOf(currentTheme);
     const next = order[(idx + 1) % order.length];
     return setThemeMode(next);
   };
 
+  /**
+   * @param {number} delta
+   * @returns {FontScale}
+   */
   const stepFontScale = (delta) => {
     const idx = FONT_SCALES.indexOf(currentFont);
     const nextIdx = Math.max(0, Math.min(FONT_SCALES.length - 1, idx + delta));
@@ -247,8 +374,9 @@ export function initEcoPrefs({
   const onIncClick = () => {
     stepFontScale(1);
   };
+  /** @param {Event} evt */
   const onStorage = (evt) => {
-    const k = evt?.key ?? null;
+    const k = /** @type {StorageEvent} */ (evt)?.key ?? null;
     if (
       k === null ||
       k === ECO_THEME_KEY ||

@@ -15,7 +15,7 @@
       "version": null,
       "mcpRegistryName": null,
       "mcpCommand": null,
-      "modulesCount": 110,
+      "modulesCount": 135,
       "modulesUnit": "assuntos indexados",
       "mcpToolsCount": 0,
       "accentLight": "#146341",
@@ -76,15 +76,15 @@
       "navLabel": "Saúde",
       "url": "https://vstiago.github.io/saude-br/",
       "repoUrl": "https://github.com/vstiago/saude-br",
-      "version": "0.3.0",
+      "version": "0.9.0",
       "mcpRegistryName": "io.github.vstiago/saude-br",
       "mcpCommand": "uvx saude-br mcp",
-      "modulesCount": 7,
+      "modulesCount": 32,
       "modulesUnit": "ferramentas",
-      "mcpToolsCount": 13,
+      "mcpToolsCount": 30,
       "accentLight": "#b4233d",
       "accentDark": "#ff7b8e",
-      "description": "7 ferramentas gratuitas, 100% offline e sem cadastro sobre SUS, ANVISA/CMED, Farmácia Popular (41 itens), RENAME/CEAF (LME/PCDT), Planos de Saúde (ANS/Rol TUSS), Vacinas PNI 2026 e Direitos do Paciente."
+      "description": "32 ferramentas gratuitas, 100% offline e sem cadastro em 5 categorias sobre SUS, medicamentos (ANVISA/CMED/PFPB/RENAME/receitas), Planos de Saúde (ANS/Rol TUSS/operadoras), Vacinas PNI 2026 e Direitos do Paciente."
     },
     {
       "id": "atlas",

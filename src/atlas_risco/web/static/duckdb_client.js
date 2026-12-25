@@ -1,4 +1,38 @@
+// @ts-check
 /* Client-side DuckDB-Wasm browser query engine for nationwide Zero-PII lookups (WBS 10.3). */
+
+/**
+ * @typedef {Record<string, unknown>} DuckDbRow
+ */
+
+/**
+ * @typedef {object} DuckDbResultTable
+ * @property {number} numRows
+ * @property {(idx: number) => { toJSON: () => Record<string, unknown> }} get
+ */
+
+/**
+ * @typedef {object} DuckDbConnection
+ * @property {(sql: string) => Promise<DuckDbResultTable>} query
+ * @property {() => Promise<void>} close
+ */
+
+/**
+ * @typedef {object} DuckDbInstance
+ * @property {(mainModule: string, pthreadWorker?: string) => Promise<void>} instantiate
+ * @property {(name: string, url: string, protocol: number, directIO: boolean) => Promise<void>} registerFileURL
+ * @property {() => Promise<DuckDbConnection>} connect
+ */
+
+/**
+ * @typedef {object} DuckDbModule
+ * @property {() => unknown} getJsDelivrBundles
+ * @property {(bundles: unknown) => Promise<{ mainWorker: string, mainModule: string, pthreadWorker?: string }>} selectBundle
+ * @property {new (level: number) => unknown} ConsoleLogger
+ * @property {{ WARNING: number }} LogLevel
+ * @property {new (logger: unknown, worker: Worker) => DuckDbInstance} AsyncDuckDB
+ * @property {{ HTTP: number }} DuckDBDataProtocol
+ */
 
 (() => {
   const DUCKDB_ESM = "https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.29.0/+esm";
@@ -11,9 +45,15 @@
     "hazards_mapped_br.parquet",
   ];
 
+  /** @type {Promise<DuckDbInstance> | null} */
   let _initPromise = null;
+  /** @type {DuckDbInstance | null} */
   let _dbInstance = null;
 
+  /**
+   * @param {unknown} s
+   * @returns {string}
+   */
   function normAscii(s) {
     return String(s || "")
       .normalize("NFD")
@@ -24,11 +64,20 @@
       .trim();
   }
 
+  /**
+   * @param {unknown} val
+   * @returns {string}
+   */
   function sqlStr(val) {
     return "'" + String(val ?? "").replaceAll("'", "''") + "'";
   }
 
+  /**
+   * @param {Record<string, unknown>} obj
+   * @returns {DuckDbRow}
+   */
   function sanitizePlain(obj) {
+    /** @type {DuckDbRow} */
     const out = {};
     for (const [k, v] of Object.entries(obj)) {
       out[k] = typeof v === "bigint" ? Number(v) : v;
@@ -36,12 +85,16 @@
     return out;
   }
 
+  /**
+   * @param {string} [baseDataUrl="./data"]
+   * @returns {Promise<DuckDbInstance>}
+   */
   async function ensureDb(baseDataUrl = "./data") {
     if (_dbInstance) return _dbInstance;
     if (_initPromise) return _initPromise;
 
     _initPromise = (async () => {
-      const duckdb = await import(DUCKDB_ESM);
+      const duckdb = /** @type {DuckDbModule} */ (await import(DUCKDB_ESM));
       const bundles = duckdb.getJsDelivrBundles();
       const bundle = await duckdb.selectBundle(bundles);
 
@@ -71,11 +124,17 @@
     }
   }
 
+  /**
+   * @param {string} sql
+   * @param {string} [baseDataUrl="./data"]
+   * @returns {Promise<DuckDbRow[]>}
+   */
   async function queryRows(sql, baseDataUrl = "./data") {
     const db = await ensureDb(baseDataUrl);
     const conn = await db.connect();
     try {
       const result = await conn.query(sql);
+      /** @type {DuckDbRow[]} */
       const rows = [];
       for (let i = 0; i < result.numRows; i++) {
         rows.push(sanitizePlain(result.get(i).toJSON()));
@@ -86,11 +145,42 @@
     }
   }
 
+  /**
+   * @param {unknown} v
+   * @returns {string | null}
+   */
+  function asOptStr(v) {
+    return v != null && v !== "" ? String(v) : null;
+  }
+
+  /**
+   * @param {unknown} v
+   * @returns {number | null}
+   */
+  function asOptNum(v) {
+    return v != null ? Number(v) : null;
+  }
+
+  /**
+   * @param {number} id
+   * @param {string} name
+   * @param {unknown} pScore
+   * @param {unknown} pClass
+   * @param {unknown} y30o
+   * @param {unknown} y30p
+   * @param {unknown} y50o
+   * @param {unknown} y50oc
+   * @param {unknown} y50p
+   * @param {unknown} y50pc
+   * @returns {AtlasHazardProjection | null}
+   */
   function buildHazardProj(id, name, pScore, pClass, y30o, y30p, y50o, y50oc, y50p, y50pc) {
     if (pScore == null && y30o == null && y30p == null && y50o == null && y50p == null) {
       return null;
     }
+    /** @type {number | null} */
     let delta = null;
+    /** @type {"increasing" | "decreasing" | "stable" | "unavailable"} */
     let trend = "unavailable";
     if (pScore != null && y50p != null) {
       delta = Math.round((Number(y50p) - Number(pScore)) * 10000) / 10000;
@@ -101,19 +191,23 @@
     return {
       indicator_id: id,
       hazard_name: name,
-      present_score: pScore != null ? Number(pScore) : null,
-      present_class: pClass || null,
-      y2030_optimistic: y30o != null ? Number(y30o) : null,
-      y2030_pessimistic: y30p != null ? Number(y30p) : null,
-      y2050_optimistic: y50o != null ? Number(y50o) : null,
-      y2050_optimistic_class: y50oc || null,
-      y2050_pessimistic: y50p != null ? Number(y50p) : null,
-      y2050_pessimistic_class: y50pc || null,
+      present_score: asOptNum(pScore),
+      present_class: asOptStr(pClass),
+      y2030_optimistic: asOptNum(y30o),
+      y2030_pessimistic: asOptNum(y30p),
+      y2050_optimistic: asOptNum(y50o),
+      y2050_optimistic_class: asOptStr(y50oc),
+      y2050_pessimistic: asOptNum(y50p),
+      y2050_pessimistic_class: asOptStr(y50pc),
       delta_2050_pessimistic: delta,
       trend_2050: trend,
     };
   }
 
+  /**
+   * @param {DuckDbRow} m
+   * @returns {AtlasClimateSummary | null}
+   */
   function buildClimateSummary(m) {
     const landslide = buildHazardProj(
       60001,
@@ -162,16 +256,25 @@
     };
   }
 
+  /**
+   * @param {DuckDbRow} m
+   * @returns {string}
+   */
   function buildCoverageCaveat(m) {
     if (m.is_pilot) {
       return "Município piloto com cobertura vetorial completa (SGB R3/R4, BATER, ANA, ANM, Censo 2022, infraestruturas críticas e CEPs).";
     }
     if (m.has_uf_pack) {
-      return `Município coberto pelo pacote estadual GeoParquet de ${m.uf} (SGB, BATER, ANA, ANM, Censo 2022, escolas/UBS e CEPs via DuckDB-Wasm).`;
+      return `Município coberto pelo pacote estadual GeoParquet de ${String(m.uf || "")} (SGB, BATER, ANA, ANM, Censo 2022, escolas/UBS e CEPs via DuckDB-Wasm).`;
     }
     return "Cobertura municipal apenas (S2iD + AdaptaBrasil 2030/2050 + alertas ativos). Ausência de polígono R3/R4 não garante ausência de risco local.";
   }
 
+  /**
+   * @param {string} query
+   * @param {number} [limit=12]
+   * @returns {Promise<AtlasMunicipalityHit[]>}
+   */
   async function searchMunicipalities(query, limit = 12) {
     const raw = String(query || "").trim();
     if (!raw) return [];
@@ -202,7 +305,9 @@
       END`;
     }
 
-    return await queryRows(`
+    return /** @type {AtlasMunicipalityHit[]} */ (
+      /** @type {unknown} */ (
+        await queryRows(`
       SELECT code_muni, name_muni, uf, centroid_lat, centroid_lon,
              is_pilot, has_uf_pack, has_sgb_mapping, has_bater_mapping
       FROM (
@@ -212,9 +317,15 @@
       ) t
       ORDER BY match_rank ASC, has_uf_pack DESC, censo_2022_population DESC, name_norm ASC
       LIMIT ${cap}
-    `);
+    `)
+      )
+    );
   }
 
+  /**
+   * @param {number | string} codeMuni
+   * @returns {Promise<AtlasCityBundle>}
+   */
   async function getCityBundle(codeMuni) {
     const cm = Math.trunc(Number(codeMuni));
     if (!Number.isFinite(cm) || cm <= 0) {
@@ -266,41 +377,43 @@
     ]);
 
     const caveat = buildCoverageCaveat(m);
+    /** @type {AtlasCityProfile} */
     const profile = {
-      code_muni: m.code_muni,
-      name_muni: m.name_muni,
-      uf: m.uf,
+      code_muni: Number(m.code_muni),
+      name_muni: String(m.name_muni || ""),
+      uf: String(m.uf || ""),
       is_pilot: Boolean(m.is_pilot),
       has_sgb_mapping: Boolean(m.has_sgb_mapping),
       has_bater_mapping: Boolean(m.has_bater_mapping),
-      censo_2022_population: m.censo_2022_population || 0,
-      censo_2022_households: m.censo_2022_households || 0,
-      centroid_lat: m.centroid_lat,
-      centroid_lon: m.centroid_lon,
+      censo_2022_population: Number(m.censo_2022_population || 0),
+      censo_2022_households: Number(m.censo_2022_households || 0),
+      centroid_lat: Number(m.centroid_lat || 0),
+      centroid_lon: Number(m.centroid_lon || 0),
       coverage_caveat: caveat,
-      hazard_polygon_count: m.hazard_polygon_count || hazRows.length,
-      estimated_population_in_high_risk: m.est_pop_high_risk || 0,
-      estimated_households_in_high_risk: m.est_dom_high_risk || 0,
-      critical_facilities_inside_risk: m.critical_facilities_inside_risk || 0,
-      dams_registered_in_muni_or_25km: m.dams_count || damRows.length,
-      s2id_total_records: m.s2id_total_records || 0,
-      s2id_federal_recognitions: m.s2id_federal_recognitions || 0,
-      s2id_recent_events_since_2020: m.s2id_recent_events_since_2020 || 0,
-      dou_recognitions_current_year: m.dou_recognitions_current_year || 0,
+      hazard_polygon_count: Number(m.hazard_polygon_count || hazRows.length),
+      estimated_population_in_high_risk: Number(m.est_pop_high_risk || 0),
+      estimated_households_in_high_risk: Number(m.est_dom_high_risk || 0),
+      critical_facilities_inside_risk: Number(m.critical_facilities_inside_risk || 0),
+      dams_registered_in_muni_or_25km: Number(m.dams_count || damRows.length),
+      s2id_total_records: Number(m.s2id_total_records || 0),
+      s2id_federal_recognitions: Number(m.s2id_federal_recognitions || 0),
+      s2id_recent_events_since_2020: Number(m.s2id_recent_events_since_2020 || 0),
+      dou_recognitions_current_year: Number(m.dou_recognitions_current_year || 0),
       climate_projections: buildClimateSummary(m),
       coverage_source: m.has_uf_pack ? "uf_pack" : m.is_pilot ? "pilot_pack" : "municipal_only",
     };
 
+    /** @type {AtlasFacility[]} */
     const parsedFacs = facRows.map((f) => ({
-      facility_id: f.facility_id,
-      facility_type: f.facility_type,
-      name: f.name,
+      facility_id: String(f.facility_id ?? ""),
+      facility_type: String(f.facility_type ?? ""),
+      name: String(f.name ?? ""),
       lon: Number(f.lon),
       lat: Number(f.lat),
       intersecting_hazard_categories: f.hazard_categories_csv
         ? String(f.hazard_categories_csv).split(",").filter(Boolean)
         : [],
-      highest_risk_tier: f.highest_risk_tier || null,
+      highest_risk_tier: asOptStr(f.highest_risk_tier),
       in_high_risk_polygon: Boolean(f.in_high_risk_polygon),
       distance_to_nearest_r3_r4_m: Number(f.distance_to_nearest_r3_r4_m || 0),
     }));
@@ -310,49 +423,53 @@
       .filter((f) => !f.in_high_risk_polygon && f.distance_to_nearest_r3_r4_m <= 250.0)
       .sort((a, b) => a.distance_to_nearest_r3_r4_m - b.distance_to_nearest_r3_r4_m);
 
+    /** @type {AtlasCityExposure} */
     const exposure = {
-      code_muni: m.code_muni,
-      name_muni: m.name_muni,
-      uf: m.uf,
-      censo_2022_total_population: m.censo_2022_population || 0,
-      estimated_population_in_high_risk_polygons: m.est_pop_high_risk || 0,
+      code_muni: profile.code_muni,
+      name_muni: profile.name_muni,
+      uf: profile.uf,
+      censo_2022_total_population: profile.censo_2022_population,
+      estimated_population_in_high_risk_polygons: Number(m.est_pop_high_risk || 0),
       facilities_inside_risk_areas: insideFacs,
       facilities_within_250m_buffer: bufFacs,
     };
 
+    /** @type {AtlasCityHistory} */
     const history = {
-      code_muni: m.code_muni,
-      name_muni: m.name_muni,
-      uf: m.uf,
-      total_matching_records: m.s2id_total_records || s2idRows.length,
-      federal_recognitions_count: m.s2id_federal_recognitions || 0,
-      records: s2idRows,
+      code_muni: profile.code_muni,
+      name_muni: profile.name_muni,
+      uf: profile.uf,
+      total_matching_records: Number(m.s2id_total_records || s2idRows.length),
+      federal_recognitions_count: Number(m.s2id_federal_recognitions || 0),
+      records: /** @type {AtlasDisasterRecord[]} */ (s2idRows),
     };
 
+    /** @type {AtlasGeoJsonFeatureCollection<AtlasHazardProperties>} */
     const hazards_geojson = {
       type: "FeatureCollection",
       features: hazRows
         .filter((h) => Boolean(h.geom_json))
         .map((h) => ({
           type: "Feature",
-          geometry: JSON.parse(h.geom_json),
+          geometry: /** @type {AtlasGeoJsonGeometry} */ (JSON.parse(String(h.geom_json))),
           properties: {
-            polygon_id: h.polygon_id,
-            source_id: h.source_id,
-            source_agency: h.source_agency,
-            survey_date: h.survey_date,
-            hazard_category: h.hazard_category,
-            cobrade_code: h.cobrade_code,
-            risk_tier: h.risk_tier,
-            sector_locality: h.sector_locality,
-            surveyed_people_exposed: h.surveyed_people_exposed,
-            censo2022_est_pop_exposed: h.censo2022_est_pop_exposed,
-            censo2022_est_dom_exposed: h.censo2022_est_dom_exposed,
-            recommended_interventions: h.recommended_interventions,
+            polygon_id: String(h.polygon_id ?? ""),
+            source_id: String(h.source_id ?? ""),
+            source_agency: String(h.source_agency ?? ""),
+            survey_date: asOptStr(h.survey_date),
+            hazard_category: String(h.hazard_category ?? ""),
+            cobrade_code: String(h.cobrade_code ?? ""),
+            risk_tier: String(h.risk_tier ?? ""),
+            sector_locality: asOptStr(h.sector_locality),
+            surveyed_people_exposed: asOptNum(h.surveyed_people_exposed),
+            censo2022_est_pop_exposed: asOptNum(h.censo2022_est_pop_exposed),
+            censo2022_est_dom_exposed: asOptNum(h.censo2022_est_dom_exposed),
+            recommended_interventions: asOptStr(h.recommended_interventions),
           },
         })),
     };
 
+    /** @type {AtlasGeoJsonFeatureCollection<Record<string, unknown>>} */
     const facilities_geojson = {
       type: "FeatureCollection",
       features: parsedFacs.map((f) => ({
@@ -370,6 +487,7 @@
       })),
     };
 
+    /** @type {AtlasGeoJsonFeatureCollection<Record<string, unknown>>} */
     const dams_geojson = {
       type: "FeatureCollection",
       features: damRows.map((d) => ({
@@ -398,6 +516,10 @@
     };
   }
 
+  /**
+   * @param {string} cep8
+   * @returns {Promise<AtlasCepHit | null>}
+   */
   async function resolveCep(cep8) {
     const clean = String(cep8 || "").replace(/\D/g, "").padStart(8, "0");
     if (!/^\d{8}$/.test(clean)) return null;
@@ -408,9 +530,18 @@
       WHERE cep = ${sqlStr(clean)}
       LIMIT 1
     `);
-    return rows.length ? rows[0] : null;
+    return rows.length
+      ? /** @type {AtlasCepHit} */ (/** @type {unknown} */ (rows[0]))
+      : null;
   }
 
+  /**
+   * @param {number} lon1
+   * @param {number} lat1
+   * @param {number} lon2
+   * @param {number} lat2
+   * @returns {number}
+   */
   function haversineMeters(lon1, lat1, lon2, lat2) {
     const R = 6371000.0;
     const rad = Math.PI / 180.0;
@@ -422,6 +553,14 @@
     return R * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
   }
 
+  /**
+   * @param {number} lon
+   * @param {number} lat
+   * @param {AtlasCepMeta | null} [cepMeta=null]
+   * @param {AtlasLiveBundle | null} [liveBundle=null]
+   * @param {number | null} [simRainMm=null]
+   * @returns {Promise<AtlasPointReport>}
+   */
   async function inspectPoint(lon, lat, cepMeta = null, liveBundle = null, simRainMm = null) {
     const x = Number(lon);
     const y = Number(lat);
@@ -465,13 +604,15 @@
         AND ymin <= ${y + padDeg} AND ymax >= ${y - padDeg}
     `);
 
+    /** @type {AtlasStructuralHazardHit[]} */
     const hits = [];
     for (const r of polyRows) {
       if (!r.geom_json) continue;
-      const geom = JSON.parse(r.geom_json);
+      const geom = /** @type {AtlasGeoJsonGeometry} */ (JSON.parse(String(r.geom_json)));
       const inside = typeof window.pointInFeature === "function"
         ? window.pointInFeature(x, y, geom)
         : false;
+      /** @type {string | null} */
       let relation = null;
       let distM = 0;
 
@@ -487,24 +628,26 @@
       }
 
       if (!relation) continue;
+      const hazardCategory = String(r.hazard_category ?? "");
       const dyn =
         typeof window.classifyDynamicState === "function"
-          ? window.classifyDynamicState(r.hazard_category, liveBundle, simRainMm)
+          ? window.classifyDynamicState(hazardCategory, liveBundle, simRainMm)
           : { state: "baseline_structural", reason: null };
 
       hits.push({
-        polygon_id: r.polygon_id,
+        polygon_id: String(r.polygon_id ?? ""),
         match_relation: relation,
         distance_m: distM,
-        hazard_category: r.hazard_category,
-        risk_tier: r.risk_tier,
+        hazard_category: hazardCategory,
+        risk_tier: String(r.risk_tier ?? ""),
         dynamic_state: dyn.state,
         activation_reason: dyn.reason,
-        sector_locality: r.sector_locality,
-        censo2022_est_pop_exposed: r.censo2022_est_pop_exposed,
+        sector_locality: asOptStr(r.sector_locality),
+        censo2022_est_pop_exposed: asOptNum(r.censo2022_est_pop_exposed),
       });
     }
 
+    /** @type {Record<string, number>} */
     const tierOrder = {
       R4_very_high: 0,
       zas_self_rescue: 1,
@@ -531,9 +674,9 @@
         lat: y,
         lon: x,
         precision,
-        code_muni: muni.code_muni,
-        name_muni: muni.name_muni,
-        uf: muni.uf,
+        code_muni: Number(muni.code_muni),
+        name_muni: String(muni.name_muni || ""),
+        uf: String(muni.uf || ""),
       },
       in_mapped_high_risk_area: inHigh,
       highest_structural_risk: hits[0]?.risk_tier || null,

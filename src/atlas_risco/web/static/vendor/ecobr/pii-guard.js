@@ -1,9 +1,19 @@
+// @ts-check
 /**
  * Proteção centralizada contra dados pessoais identificáveis (PII) no navegador.
  * Impede inclusão acidental de CPF, CNPJ, NIS, e-mail, telefone, CEP ou chaves pessoais
  * em links compartilháveis, cartões PNG, sessionStorage e chamadas WebMCP.
  */
 
+/**
+ * @typedef {object} PiiOptions
+ * @property {readonly string[]} [ignoreLabels]
+ * @property {Iterable<string>} [extraForbiddenKeys]
+ * @property {Iterable<string>} [allowedKeys]
+ * @property {boolean} [rejectEmptyForbiddenKeys]
+ */
+
+/** @type {Set<string>} */
 export const FORBIDDEN_PII_KEYS = new Set([
   "cpf",
   "cnpj",
@@ -149,11 +159,13 @@ export const FORBIDDEN_PII_KEYS = new Set([
   "ciptea",
 ]);
 
+/** @type {RegExp} */
 export const PII_FIELD_DENYLIST_RE = new RegExp(
   `^(?:${Array.from(FORBIDDEN_PII_KEYS, (k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`,
   "i",
 );
 
+/** @type {readonly (readonly [string, RegExp])[]} */
 export const PII_VALUE_PATTERNS = Object.freeze([
   ["CPF formatado", /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/],
   ["CPF com espaços", /(?<!\d)\d{3}\s\d{3}\s\d{3}\s\d{2}(?!\d)/],
@@ -171,6 +183,11 @@ export const PII_VALUE_PATTERNS = Object.freeze([
   ["Código CID", /\bCID[-\s]?(?:10|11)?\s*:?\s*[A-Z]\d{2}(?:\.\d)?\b/i],
 ]);
 
+/**
+ * @param {unknown} text
+ * @param {{ ignoreLabels?: readonly string[] }} [options]
+ * @returns {string | null}
+ */
 export function containsPiiValue(text, { ignoreLabels = [] } = {}) {
   const str = String(text ?? "");
   if (!str) return null;
@@ -184,7 +201,13 @@ export function containsPiiValue(text, { ignoreLabels = [] } = {}) {
   return null;
 }
 
+/**
+ * @param {unknown} value
+ * @param {PiiOptions} [opts]
+ * @returns {string[]}
+ */
 export function detectPII(value, opts = {}) {
+  /** @type {string[]} */
   const hits = [];
   if (value === null || value === undefined) return hits;
   if (typeof value === "number" && !Number.isInteger(value)) return hits;
@@ -199,6 +222,12 @@ export function detectPII(value, opts = {}) {
   return hits;
 }
 
+/**
+ * @param {unknown} value
+ * @param {Set<object>} [seen]
+ * @param {PiiOptions} [opts]
+ * @returns {string | null}
+ */
 export function containsPiiInInput(value, seen = new Set(), opts = {}) {
   if (value === null || value === undefined) return null;
   if (typeof value === "string") {
@@ -246,6 +275,12 @@ export function containsPiiInInput(value, seen = new Set(), opts = {}) {
   return null;
 }
 
+/**
+ * @param {unknown} value
+ * @param {string} [contextMessage=""]
+ * @param {PiiOptions} [opts]
+ * @returns {void}
+ */
 export function assertZeroPii(value, contextMessage = "", opts = {}) {
   const reason = containsPiiInInput(value, new Set(), { rejectEmptyForbiddenKeys: true, ...opts });
   if (reason) {

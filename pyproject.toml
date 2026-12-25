@@ -67,7 +67,7 @@ dev = [
 
 [dependency-groups]
 dev = [
-  "ecobr-kit @ git+https://github.com/vstiago/ecobr-kit.git@v0.2.3",
+  "ecobr-kit @ git+https://github.com/vstiago/ecobr-kit.git@v0.2.5",
 ]
 
 [project.scripts]

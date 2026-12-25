@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Utilitários compartilhados de relatório: captura de parâmetros, resumo em texto,
  * QR Code de compartilhamento, dossiê A4, barra de ações, calendário .ics e clipboard.
@@ -5,13 +6,48 @@
 
 import { createQrSvgElement } from "./qrcode.js";
 
+/**
+ * @typedef {object} ReportParamItem
+ * @property {string} id
+ * @property {string} label
+ * @property {string} value
+ */
+
+/**
+ * @typedef {object} ReportToolbarButton
+ * @property {string} label
+ * @property {string} [id]
+ * @property {string} [className]
+ * @property {((ev: MouseEvent) => void) | null} [onClick]
+ */
+
+/**
+ * @typedef {object} IcsEventInput
+ * @property {string} uid
+ * @property {string} dateCompact
+ * @property {string} [dateEndCompact]
+ * @property {string} summary
+ * @property {string} [description]
+ * @property {string} [dtStamp]
+ */
+
+/**
+ * @param {unknown} text
+ * @returns {string}
+ */
 function cleanText(text) {
   return String(text ?? "")
     .replace(/\s+/g, " ")
     .trim();
 }
 
+/**
+ * @param {HTMLElement} el
+ * @param {HTMLElement} panelEl
+ * @returns {boolean}
+ */
 function isHiddenInPanel(el, panelEl) {
+  /** @type {HTMLElement | null} */
   let cur = el;
   while (cur && cur !== panelEl) {
     if (cur.hidden || cur.getAttribute?.("aria-hidden") === "true") return true;
@@ -21,6 +57,11 @@ function isHiddenInPanel(el, panelEl) {
   return false;
 }
 
+/**
+ * @param {HTMLElement | null} control
+ * @param {HTMLElement | null} panelEl
+ * @returns {string}
+ */
 function resolveFieldLabel(control, panelEl) {
   if (!control) return "";
   if (control.id && panelEl && typeof panelEl.querySelector === "function") {
@@ -38,20 +79,30 @@ function resolveFieldLabel(control, panelEl) {
   return cleanText(control.getAttribute?.("aria-label") || control.id || "");
 }
 
+/**
+ * @param {HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null} control
+ * @returns {string}
+ */
 function readControlDisplay(control) {
   if (!control) return "";
   if (control.type === "checkbox") {
-    return control.checked ? "Sim" : "Não";
+    return /** @type {HTMLInputElement} */ (control).checked ? "Sim" : "Não";
   }
   if (control.tagName === "SELECT") {
-    const opt = control.selectedOptions?.[0];
-    return cleanText(opt ? opt.textContent : control.value);
+    const selectEl = /** @type {HTMLSelectElement} */ (control);
+    const opt = selectEl.selectedOptions?.[0];
+    return cleanText(opt ? opt.textContent : selectEl.value);
   }
   const raw = cleanText(control.value);
   if (!raw) return "";
   return raw.length > 90 ? `${raw.slice(0, 87)}...` : raw;
 }
 
+/**
+ * @param {HTMLElement | null | undefined} panelEl
+ * @param {{ ignoreSelector?: string, ignoreContainerSelector?: string }} [options]
+ * @returns {ReportParamItem[]}
+ */
 export function collectPanelParameters(
   panelEl,
   {
@@ -60,9 +111,12 @@ export function collectPanelParameters(
   } = {},
 ) {
   if (!panelEl || typeof panelEl.querySelectorAll !== "function") return [];
+  /** @type {ReportParamItem[]} */
   const items = [];
+  /** @type {Set<string>} */
   const seenLabels = new Set();
-  for (const ctrl of panelEl.querySelectorAll("input, select, textarea")) {
+  for (const node of panelEl.querySelectorAll("input, select, textarea")) {
+    const ctrl = /** @type {HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement} */ (node);
     if (ctrl.disabled || ctrl.type === "button" || ctrl.type === "submit") continue;
     if (typeof ctrl.matches === "function" && ignoreSelector && ctrl.matches(ignoreSelector)) {
       continue;
@@ -93,6 +147,10 @@ export function collectPanelParameters(
 const BOILERPLATE_LINE_RE =
   /^(?:Privacidade:\s*Sem cadastro|Exibidas:\s*\d+|Censo INEP:\s*\d+|Edições válidas:\s*\d+|Modalidades avaliadas:\s*\S+|Pacotes locais:\s*\d+|Estratégia 1ª|use os botões)/i;
 
+/**
+ * @param {Element | null | undefined} node
+ * @returns {string}
+ */
 function extractLabelValue(node) {
   if (!node || typeof node.querySelector !== "function") return "";
   const lbl = cleanText(
@@ -108,12 +166,17 @@ function extractLabelValue(node) {
   return "";
 }
 
+/**
+ * @param {Element | null | undefined} node
+ * @returns {string}
+ */
 function extractOfferLine(node) {
   if (!node || typeof node.querySelector !== "function") return "";
   const title = cleanText(
     node.querySelector("h3, h4, .offer-title, strong")?.textContent,
   );
   const meta = cleanText(node.querySelector(".offer-meta")?.textContent);
+  /** @type {string[]} */
   const badges = [];
   if (typeof node.querySelectorAll === "function") {
     for (const b of node.querySelectorAll(".badge")) {
@@ -128,6 +191,11 @@ function extractOfferLine(node) {
   return cleanText(node.textContent);
 }
 
+/**
+ * @param {Element | null | undefined} resultEl
+ * @param {{ ignoreContainerSelector?: string, maxLines?: number, skipBoilerplate?: boolean, includeHeader?: boolean }} [options]
+ * @returns {string[]}
+ */
 export function extractResultLines(
   resultEl,
   {
@@ -138,8 +206,11 @@ export function extractResultLines(
   } = {},
 ) {
   if (!resultEl) return [];
+  /** @type {string[]} */
   const lines = [];
+  /** @type {Set<string>} */
   const seen = new Set();
+  /** @param {unknown} raw */
   const push = (raw) => {
     const txt = cleanText(raw);
     if (!txt || txt.length < 3 || seen.has(txt)) return;
@@ -185,6 +256,10 @@ export function extractResultLines(
   return lines;
 }
 
+/**
+ * @param {{ appName?: string, title?: string, competencia?: string, paramsLines?: Array<{ label?: string, value?: unknown }>, resultLines?: string[], legalNotice?: string }} [options]
+ * @returns {string}
+ */
 export function buildPlainTextSummary({
   appName = "Ecossistema Aberto BR",
   title = "",
@@ -193,6 +268,7 @@ export function buildPlainTextSummary({
   resultLines = [],
   legalNotice = "",
 } = {}) {
+  /** @type {string[]} */
   const parts = [];
   parts.push(`=== ${cleanText(title) || cleanText(appName)} ===`);
   if (competencia) parts.push(`Referência normativa: ${cleanText(competencia)}`);
@@ -223,6 +299,12 @@ export function buildPlainTextSummary({
   return parts.join("\n").trim();
 }
 
+/**
+ * @param {HTMLElement | null | undefined} containerEl
+ * @param {string} shareUrl
+ * @param {{ size?: number, label?: string, darkColor?: string, lightColor?: string, doc?: Document | null }} [options]
+ * @returns {boolean}
+ */
 export function renderShareQrInto(
   containerEl,
   shareUrl,
@@ -250,6 +332,10 @@ export function renderShareQrInto(
   }
 }
 
+/**
+ * @param {{ headerEl?: HTMLElement | null, footerEl?: HTMLElement | null, appName?: string, title?: string, category?: string, competencia?: string, paramsLines?: Array<{ label?: string, value?: unknown }>, paramsSummary?: string, shareUrl?: string, includeQr?: boolean, legalNotice?: string, generatedAtLabel?: string, darkColor?: string, doc?: Document | null }} [options]
+ * @returns {void}
+ */
 export function populatePrintDossier({
   headerEl = null,
   footerEl = null,
@@ -319,6 +405,11 @@ export function populatePrintDossier({
   }
 }
 
+/**
+ * @param {HTMLElement | null | undefined} hostEl
+ * @param {{ buttons?: ReportToolbarButton[], toolbarAttr?: string, doc?: Document | null }} [options]
+ * @returns {HTMLDivElement | null}
+ */
 export function mountReportToolbar(
   hostEl,
   { buttons = [], toolbarAttr = "data-report-toolbar", doc = null } = {},
@@ -351,6 +442,10 @@ export function mountReportToolbar(
   return bar;
 }
 
+/**
+ * @param {unknown} raw
+ * @returns {string}
+ */
 export function escapeIcsText(raw) {
   return String(raw ?? "")
     .replace(/\\/g, "\\\\")
@@ -359,6 +454,10 @@ export function escapeIcsText(raw) {
     .replace(/;/g, "\\;");
 }
 
+/**
+ * @param {{ prodId?: string, calName?: string, events?: IcsEventInput[], dtStamp?: string }} [options]
+ * @returns {string}
+ */
 export function buildIcsCalendar({
   prodId = "-//Ecossistema Aberto BR//Agenda Offline//PT",
   calName = "Agenda Cívica",
@@ -394,6 +493,12 @@ export function buildIcsCalendar({
   return `${lines.join("\r\n")}\r\n`;
 }
 
+/**
+ * @param {string} filename
+ * @param {string} icsContent
+ * @param {{ doc?: Document | null }} [options]
+ * @returns {boolean}
+ */
 export function triggerIcsDownload(filename, icsContent, { doc = null } = {}) {
   const d = doc || (typeof document !== "undefined" ? document : null);
   if (!d) return false;
@@ -409,6 +514,11 @@ export function triggerIcsDownload(filename, icsContent, { doc = null } = {}) {
   return true;
 }
 
+/**
+ * @param {unknown} text
+ * @param {{ nav?: Navigator | null, doc?: Document | null }} [options]
+ * @returns {Promise<boolean>}
+ */
 export async function copyTextToClipboard(text, { nav = null, doc = null } = {}) {
   const value = String(text ?? "");
   const n = nav || (typeof navigator !== "undefined" ? navigator : null);

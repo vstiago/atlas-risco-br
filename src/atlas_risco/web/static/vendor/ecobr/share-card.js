@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Gerador offline de Cartão Visual PNG (1080×1080 ou 1200×630) com QR Code via Canvas 2D.
  * Funciona 100% no aparelho, sem cadastro, fontes externas ou envio a servidores.
@@ -6,6 +7,51 @@
 import { containsPiiInInput } from "./pii-guard.js";
 import { encodeQrMatrix } from "./qrcode.js";
 
+/**
+ * @typedef {object} CardPalette
+ * @property {string} appName
+ * @property {string} accent
+ * @property {string} accentSoft
+ * @property {string} accentInk
+ * @property {string} accentBorder
+ * @property {string} defaultBaseUrl
+ */
+
+/**
+ * @typedef {object} ShareCardInput
+ * @property {string} [siteId]
+ * @property {string} [appName]
+ * @property {string} [slug]
+ * @property {string} [title]
+ * @property {string} [subtitle]
+ * @property {string} [category]
+ * @property {string} [competencia]
+ * @property {readonly string[]} [highlights]
+ * @property {string} [legalBasis]
+ * @property {string} [shareUrl]
+ * @property {string} [defaultBaseUrl]
+ */
+
+/**
+ * @typedef {object} SafeCardPayload
+ * @property {string} siteId
+ * @property {string} appName
+ * @property {string} slug
+ * @property {string} title
+ * @property {string} subtitle
+ * @property {string} category
+ * @property {string} competencia
+ * @property {string[]} highlights
+ * @property {string} legalBasis
+ * @property {string} qrUrl
+ * @property {string} routeLabel
+ */
+
+/**
+ * @typedef {{ ok: true, payload: SafeCardPayload } | { ok: false, error: string }} SafeCardResult
+ */
+
+/** @type {Readonly<Record<string, CardPalette>>} */
 export const CARD_PALETTES = Object.freeze({
   direitos: {
     appName: "direitos-br",
@@ -41,6 +87,11 @@ export const CARD_PALETTES = Object.freeze({
   },
 });
 
+/**
+ * @param {unknown} text
+ * @param {number} [maxLen=104]
+ * @returns {string}
+ */
 function cleanLine(text, maxLen = 104) {
   const normalized = String(text ?? "")
     .replace(/\s+/g, " ")
@@ -49,8 +100,16 @@ function cleanLine(text, maxLen = 104) {
   return normalized.length > maxLen ? `${normalized.slice(0, maxLen - 3).trimEnd()}...` : normalized;
 }
 
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {string} text
+ * @param {number} maxWidth
+ * @param {number} [maxLines=2]
+ * @returns {string[]}
+ */
 function wrapCanvasLines(ctx, text, maxWidth, maxLines = 2) {
   const words = cleanLine(text, 240).split(" ").filter(Boolean);
+  /** @type {string[]} */
   const lines = [];
   let cur = "";
   for (const w of words) {
@@ -75,6 +134,18 @@ function wrapCanvasLines(ctx, text, maxWidth, maxLines = 2) {
   return lines.slice(0, maxLines);
 }
 
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @param {number} r
+ * @param {string | null} fill
+ * @param {string | null} stroke
+ * @param {number} [lineWidth=2]
+ * @returns {void}
+ */
 function roundRect(ctx, x, y, w, h, r, fill, stroke, lineWidth = 2) {
   ctx.beginPath();
   if (typeof ctx.roundRect === "function") {
@@ -102,6 +173,10 @@ function roundRect(ctx, x, y, w, h, r, fill, stroke, lineWidth = 2) {
   }
 }
 
+/**
+ * @param {string} rawUrl
+ * @returns {string}
+ */
 export function stripOpaqueShareFragmentToken(rawUrl) {
   const str = String(rawUrl || "");
   const hashIdx = str.indexOf("#");
@@ -123,6 +198,10 @@ export function stripOpaqueShareFragmentToken(rawUrl) {
 
 const DEFAULT_DISCLAIMER = "Cálculo informativo feito no seu aparelho, sem cadastro.";
 
+/**
+ * @param {unknown} raw
+ * @returns {string}
+ */
 function compactCompetencia(raw) {
   const cleaned = cleanLine(raw, 80);
   if (!cleaned) return "";
@@ -140,6 +219,11 @@ function compactCompetencia(raw) {
   return lastSpace > 12 ? cut.slice(0, lastSpace).trimEnd() : cut.trimEnd();
 }
 
+/**
+ * @param {unknown} text
+ * @param {number} [maxLen=140]
+ * @returns {string}
+ */
 function wrapWordSafe(text, maxLen = 140) {
   const normalized = String(text ?? "")
     .replace(/\s+/g, " ")
@@ -151,6 +235,10 @@ function wrapWordSafe(text, maxLen = 140) {
   return `${(lastSpace > maxLen * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
 }
 
+/**
+ * @param {ShareCardInput} [input]
+ * @returns {SafeCardResult}
+ */
 export function buildSafeCardPayload({
   siteId = "direitos",
   appName = "",
@@ -195,6 +283,7 @@ export function buildSafeCardPayload({
     safeUrl = safeSlug ? `${base}${safeSlug}/` : base;
   }
 
+  /** @type {string[]} */
   const cleanHighlights = [];
   for (const rawLine of Array.isArray(highlights) ? highlights : []) {
     const line = wrapWordSafe(rawLine, 124);
@@ -233,6 +322,16 @@ export function buildSafeCardPayload({
   };
 }
 
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {string} url
+ * @param {number} boxX
+ * @param {number} boxY
+ * @param {number} boxSize
+ * @param {CardPalette} pal
+ * @param {string} fallbackUrl
+ * @returns {void}
+ */
 function drawQrOnCanvas(ctx, url, boxX, boxY, boxSize, pal, fallbackUrl) {
   let matrix;
   try {
@@ -258,6 +357,17 @@ function drawQrOnCanvas(ctx, url, boxX, boxY, boxSize, pal, fallbackUrl) {
   }
 }
 
+/**
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {string} line
+ * @param {number} x
+ * @param {number} y
+ * @param {number} maxWidth
+ * @param {number} fontSize
+ * @param {string} sans
+ * @param {number} maxLines
+ * @returns {void}
+ */
 function drawHighlightLine(ctx, line, x, y, maxWidth, fontSize, sans, maxLines) {
   const colonIdx = line.indexOf(": ");
   if (colonIdx > 1 && colonIdx <= 36) {
@@ -306,6 +416,12 @@ function drawHighlightLine(ctx, line, x, y, maxWidth, fontSize, sans, maxLines) 
   hLines.forEach((hl, i) => ctx.fillText(hl, x, y + lh * i));
 }
 
+/**
+ * @param {HTMLCanvasElement} canvas
+ * @param {SafeCardPayload} payload
+ * @param {{ format?: "square" | "landscape", palette?: CardPalette | null }} [options]
+ * @returns {HTMLCanvasElement}
+ */
 export function renderResultCardToCanvas(
   canvas,
   payload,
@@ -466,6 +582,11 @@ export function renderResultCardToCanvas(
   return canvas;
 }
 
+/**
+ * @param {SafeCardPayload} payload
+ * @param {{ format?: "square" | "landscape", filename?: string, palette?: CardPalette | null, doc?: Document | null }} [options]
+ * @returns {{ ok: true, dataUrl: string, filename: string } | { ok: false, error: string }}
+ */
 export function downloadResultCardPng(
   payload,
   { format = "square", filename = "", palette = null, doc = null } = {},

@@ -1,8 +1,25 @@
+// @ts-check
 /**
  * Encoder QR Code ISO/IEC 18004 puro offline em JavaScript (modo Byte, nível ECC L, versões 1–20).
  * Gera matriz e elementos SVG puros sem chamadas de rede nem dependências externas.
  */
 
+/**
+ * @typedef {object} QrVersionSpec
+ * @property {number} total
+ * @property {number} rem
+ * @property {Array<[number, number, number]>} groups
+ */
+
+/**
+ * @typedef {object} QrMatrix
+ * @property {number} version
+ * @property {number} size
+ * @property {number} mask
+ * @property {boolean[][]} modules
+ */
+
+/** @type {Array<QrVersionSpec | null>} */
 const QR_VERSION_EC_L = [
   null,
   { total: 26, rem: 0, groups: [[1, 19, 7]] },
@@ -129,11 +146,20 @@ const GF_LOG = new Uint8Array(256);
   }
 })();
 
+/**
+ * @param {number} a
+ * @param {number} b
+ * @returns {number}
+ */
 function gfMul(a, b) {
   if (a === 0 || b === 0) return 0;
   return GF_EXP[GF_LOG[a] + GF_LOG[b]];
 }
 
+/**
+ * @param {number} degree
+ * @returns {Uint8Array}
+ */
 function rsGeneratorPoly(degree) {
   let poly = new Uint8Array([1]);
   for (let i = 0; i < degree; i += 1) {
@@ -148,6 +174,11 @@ function rsGeneratorPoly(degree) {
   return poly;
 }
 
+/**
+ * @param {Uint8Array} dataBytes
+ * @param {number} ecLen
+ * @returns {Uint8Array}
+ */
 function rsRemainder(dataBytes, ecLen) {
   const gen = rsGeneratorPoly(ecLen);
   const work = new Uint8Array(dataBytes.length + ecLen);
@@ -162,8 +193,13 @@ function rsRemainder(dataBytes, ecLen) {
   return work.slice(dataBytes.length);
 }
 
+/**
+ * @param {number} version
+ * @returns {number}
+ */
 function dataCapacityBytes(version) {
   const spec = QR_VERSION_EC_L[version];
+  if (!spec) throw new Error(`Versão QR inválida: ${version}.`);
   let sum = 0;
   for (const [count, dataLen] of spec.groups) {
     sum += count * dataLen;
@@ -171,6 +207,10 @@ function dataCapacityBytes(version) {
   return sum;
 }
 
+/**
+ * @param {number} byteLen
+ * @returns {number}
+ */
 function chooseVersionForBytePayload(byteLen) {
   for (let v = 1; v < QR_VERSION_EC_L.length; v += 1) {
     const countBits = v <= 9 ? 8 : 16;
@@ -182,11 +222,21 @@ function chooseVersionForBytePayload(byteLen) {
   throw new Error("Conteúdo excede a capacidade máxima do QR Code (v20-L).");
 }
 
+/**
+ * @param {Uint8Array} bytes
+ * @param {number} version
+ * @returns {Uint8Array}
+ */
 function encodeDataCodewords(bytes, version) {
   const capacity = dataCapacityBytes(version);
   const countBits = version <= 9 ? 8 : 16;
+  /** @type {number[]} */
   const bits = [];
 
+  /**
+   * @param {number} val
+   * @param {number} width
+   */
   const pushBits = (val, width) => {
     for (let b = width - 1; b >= 0; b -= 1) {
       bits.push((val >>> b) & 1);
@@ -229,9 +279,17 @@ function encodeDataCodewords(bytes, version) {
   return codewords;
 }
 
+/**
+ * @param {Uint8Array} dataCodewords
+ * @param {number} version
+ * @returns {number[]}
+ */
 function interleaveCodewords(dataCodewords, version) {
   const spec = QR_VERSION_EC_L[version];
+  if (!spec) throw new Error(`Versão QR inválida: ${version}.`);
+  /** @type {Uint8Array[]} */
   const dataBlocks = [];
+  /** @type {Uint8Array[]} */
   const ecBlocks = [];
   let offset = 0;
   let maxDataLen = 0;
@@ -248,7 +306,9 @@ function interleaveCodewords(dataCodewords, version) {
     }
   }
 
+  /** @type {number[]} */
   const finalBits = [];
+  /** @param {number} val */
   const appendByte = (val) => {
     for (let b = 7; b >= 0; b -= 1) {
       finalBits.push((val >>> b) & 1);
@@ -271,6 +331,13 @@ function interleaveCodewords(dataCodewords, version) {
   return finalBits;
 }
 
+/**
+ * @param {Uint8Array[]} grid
+ * @param {boolean[][]} isFunc
+ * @param {number} top
+ * @param {number} left
+ * @returns {void}
+ */
 function drawFinder(grid, isFunc, top, left) {
   const size = grid.length;
   for (let r = -1; r <= 7; r += 1) {
@@ -287,6 +354,13 @@ function drawFinder(grid, isFunc, top, left) {
   }
 }
 
+/**
+ * @param {Uint8Array[]} grid
+ * @param {boolean[][]} isFunc
+ * @param {number} centerRow
+ * @param {number} centerCol
+ * @returns {void}
+ */
 function drawAlignment(grid, isFunc, centerRow, centerCol) {
   for (let r = -2; r <= 2; r += 1) {
     for (let c = -2; c <= 2; c += 1) {
@@ -299,9 +373,14 @@ function drawAlignment(grid, isFunc, centerRow, centerCol) {
   }
 }
 
+/**
+ * @param {number} version
+ * @returns {{ grid: Uint8Array[], isFunc: boolean[][] }}
+ */
 function reserveFunctionPatterns(version) {
   const size = 17 + 4 * version;
   const grid = Array.from({ length: size }, () => new Uint8Array(size));
+  /** @type {boolean[][]} */
   const isFunc = Array.from({ length: size }, () => new Array(size).fill(false));
 
   drawFinder(grid, isFunc, 0, 0);
@@ -353,6 +432,12 @@ function reserveFunctionPatterns(version) {
   return { grid, isFunc };
 }
 
+/**
+ * @param {Uint8Array[]} grid
+ * @param {boolean[][]} isFunc
+ * @param {number[]} bitStream
+ * @returns {void}
+ */
 function placeDataBits(grid, isFunc, bitStream) {
   const size = grid.length;
   let bitIdx = 0;
@@ -374,6 +459,12 @@ function placeDataBits(grid, isFunc, bitStream) {
   }
 }
 
+/**
+ * @param {number} maskId
+ * @param {number} r
+ * @param {number} c
+ * @returns {boolean}
+ */
 function maskBit(maskId, r, c) {
   switch (maskId) {
     case 0:
@@ -397,6 +488,10 @@ function maskBit(maskId, r, c) {
   }
 }
 
+/**
+ * @param {number} maskId
+ * @returns {number}
+ */
 function formatBitsForMask(maskId) {
   // Nível L = 0b01 -> 5 bits de dados = (0b01 << 3) | maskId
   const data = (0b01 << 3) | maskId;
@@ -409,6 +504,10 @@ function formatBitsForMask(maskId) {
   return (((data << 10) | rem) ^ 0x5412) & 0x7fff;
 }
 
+/**
+ * @param {number} version
+ * @returns {number}
+ */
 function versionBits(version) {
   let rem = version << 12;
   for (let i = 5; i >= 0; i -= 1) {
@@ -419,6 +518,12 @@ function versionBits(version) {
   return ((version << 12) | rem) & 0x3ffff;
 }
 
+/**
+ * @param {Uint8Array[]} grid
+ * @param {number} version
+ * @param {number} maskId
+ * @returns {void}
+ */
 function writeFormatAndVersion(grid, version, maskId) {
   const size = grid.length;
   const fmt = formatBitsForMask(maskId);
@@ -455,11 +560,19 @@ function writeFormatAndVersion(grid, version, maskId) {
   }
 }
 
+/**
+ * @param {Uint8Array[]} grid
+ * @returns {number}
+ */
 function scorePenalty(grid) {
   const size = grid.length;
   let penalty = 0;
 
   // Regra 1: >= 5 módulos seguidos da mesma cor
+  /**
+   * @param {boolean} isRow
+   * @param {number} idx
+   */
   const runScoreLine = (isRow, idx) => {
     let runColor = -1;
     let runLen = 0;
@@ -491,6 +604,7 @@ function scorePenalty(grid) {
   }
 
   // Regra 3: padrão finder-like 1:1:3:1:1
+  /** @param {Uint8Array} line */
   const finderCheck = (line) => {
     for (let i = 0; i <= size - 11; i += 1) {
       const p1 =
@@ -541,6 +655,10 @@ function scorePenalty(grid) {
   return penalty;
 }
 
+/**
+ * @param {string} text
+ * @returns {QrMatrix}
+ */
 export function encodeQrMatrix(text) {
   const bytes = new TextEncoder().encode(String(text ?? ""));
   const version = chooseVersionForBytePayload(bytes.length);
@@ -551,6 +669,7 @@ export function encodeQrMatrix(text) {
   placeDataBits(baseGrid, isFunc, bitStream);
 
   const size = baseGrid.length;
+  /** @type {Uint8Array[] | null} */
   let bestGrid = null;
   let bestMask = 0;
   let bestPenalty = Number.POSITIVE_INFINITY;
@@ -573,6 +692,10 @@ export function encodeQrMatrix(text) {
     }
   }
 
+  if (!bestGrid) {
+    throw new Error("Falha ao selecionar máscara QR.");
+  }
+
   return {
     version,
     size,
@@ -581,10 +704,16 @@ export function encodeQrMatrix(text) {
   };
 }
 
+/**
+ * @param {QrMatrix} matrix
+ * @param {number} [quietZone=4]
+ * @returns {{ viewBoxSize: number, pathData: string }}
+ */
 export function qrMatrixToSvgPath(matrix, quietZone = 4) {
   const size = matrix.size;
   const q = Math.max(0, Number(quietZone) || 0);
   const viewBoxSize = size + q * 2;
+  /** @type {string[]} */
   const parts = [];
 
   for (let r = 0; r < size; r += 1) {
@@ -607,6 +736,12 @@ export function qrMatrixToSvgPath(matrix, quietZone = 4) {
   };
 }
 
+/**
+ * @param {Document} doc
+ * @param {string} text
+ * @param {{ size?: number, label?: string, darkColor?: string, lightColor?: string }} [options]
+ * @returns {SVGElement}
+ */
 export function createQrSvgElement(
   doc,
   text,

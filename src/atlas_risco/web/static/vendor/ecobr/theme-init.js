@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Inicialização síncrona (sem FOUC) do tema e escala de fonte do Ecossistema Aberto BR.
  * Uso no <head>: <script src="./vendor/ecobr/theme-init.js"></script>
@@ -6,10 +7,18 @@
   var root = document.documentElement;
   if (!root) return;
 
+  /**
+   * @param {string | null | undefined} raw
+   * @returns {string}
+   */
   function cleanValue(raw) {
     return String(raw || "").trim().replace(/^["']+|["']+$/g, "");
   }
 
+  /**
+   * @param {string | null | undefined} key
+   * @returns {string}
+   */
   function readStorage(key) {
     if (!key) return "";
     try {
@@ -19,7 +28,11 @@
     }
   }
 
-  var ds = document.currentScript && document.currentScript.dataset ? document.currentScript.dataset : {};
+  /** @type {DOMStringMap | { legacyThemeKey?: string, legacyFontKey?: string }} */
+  var ds =
+    document.currentScript && "dataset" in document.currentScript && document.currentScript.dataset
+      ? /** @type {HTMLScriptElement} */ (document.currentScript).dataset
+      : {};
   var theme = readStorage("ecobr:theme") || readStorage(ds.legacyThemeKey);
   if (theme === "light" || theme === "dark") {
     root.setAttribute("data-theme", theme);

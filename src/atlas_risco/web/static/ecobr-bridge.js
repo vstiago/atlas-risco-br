@@ -1,3 +1,4 @@
+// @ts-check
 /* Bridge ES module connecting classic app.js to vendored ecobr-kit tier1 primitives */
 
 import { containsPiiInInput } from "./vendor/ecobr/pii-guard.js";

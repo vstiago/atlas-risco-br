@@ -1,5 +1,43 @@
+// @ts-check
 /* Dual-mode MapLibre GL JS client for Atlas Risco BR (live /api/* OR static ./data/*) */
 
+/**
+ * @typedef {object} ReportContext
+ * @property {string} semTitle
+ * @property {string} semBadge
+ * @property {string} eff24Display
+ * @property {number} alertsCount
+ */
+
+/**
+ * @typedef {object} AtlasAppState
+ * @property {boolean} isStaticMode
+ * @property {boolean} isNationalView
+ * @property {AtlasBootstrapPayload | null} bootstrap
+ * @property {number | null} currentCodeMuni
+ * @property {string | null} pendingCityLabel
+ * @property {AtlasCityBundle | null} cityBundle
+ * @property {AtlasLiveBundle | null} liveBundle
+ * @property {boolean} liveLoading
+ * @property {AtlasNationalLive | null} nationalLive
+ * @property {number | null} simRainMm
+ * @property {AtlasPointReport | null} selectedPointReport
+ * @property {string | null} lastEmergencyKey
+ * @property {maplibregl.Map | null} map
+ * @property {boolean} mapReady
+ * @property {boolean} fallbackApplied
+ * @property {string | null} currentMapStyleUrl
+ * @property {number} selectReqId
+ * @property {maplibregl.Marker | null} searchMarker
+ * @property {ReturnType<typeof setTimeout> | null} suggestTimer
+ * @property {boolean} pmtilesRegistered
+ * @property {boolean} qrOpen
+ * @property {boolean} ecoPrefsBound
+ * @property {AtlasEcoPrefsController | null} ecoPrefsController
+ * @property {ReportContext | null} lastReportContext
+ */
+
+/** @type {Record<string, string>} */
 const PRECISION_LABELS = {
   exact_coordinates: "Local selecionado no mapa",
   cnefe_house_number: "Endereço aproximado (CNEFE)",
@@ -9,6 +47,7 @@ const PRECISION_LABELS = {
   municipality_seat: "Sede do município",
 };
 
+/** @type {Record<string, string>} */
 const RISK_TIER_LABELS = {
   R4_very_high: "Risco Muito Alto (R4)",
   R3_high: "Risco Alto (R3)",
@@ -18,6 +57,7 @@ const RISK_TIER_LABELS = {
   river_corridor: "Corredor Fluvial",
 };
 
+/** @type {Record<string, string>} */
 const HAZARD_LABELS = {
   landslide: "Deslizamento de terra",
   flood: "Inundação / Alagamento",
@@ -27,18 +67,21 @@ const HAZARD_LABELS = {
   erosion_subsidence: "Afundamento de solo / Erosão",
 };
 
+/** @type {Record<string, string>} */
 const DYNAMIC_STATE_LABELS = {
   official_alert_active: "ALERTA OFICIAL ATIVO",
   pluviometric_watch: "Atenção: chuva forte",
   baseline_structural: "Área mapeada (sem alerta agora)",
 };
 
+/** @type {Record<string, string>} */
 const FACILITY_LABELS = {
   school: "Escola",
   hospital_upa: "Hospital / UPA",
   ubs_health_clinic: "Posto de Saúde (UBS)",
 };
 
+/** @type {Record<string, string>} */
 const SEVERITY_LABELS = {
   moderate: "Moderado",
   high: "Alto",
@@ -46,12 +89,19 @@ const SEVERITY_LABELS = {
   extreme: "Extremo",
 };
 
+/** @type {Record<string, string>} */
 const AGENCY_LABELS = {
   INMET: "INMET",
   CEMADEN: "CEMADEN",
   INPE_QUEIMADAS: "INPE Queimadas",
 };
 
+/**
+ * @param {Record<string, string>} map
+ * @param {string | null | undefined} key
+ * @param {string} [fallback=""]
+ * @returns {string}
+ */
 function labelFrom(map, key, fallback = "") {
   if (!key) return fallback;
   return Object.hasOwn(map, key) ? map[key] : fallback || String(key);
@@ -59,6 +109,7 @@ function labelFrom(map, key, fallback = "") {
 
 const PLUVIAL_HAZARDS = new Set(["flood", "flash_flood", "landslide", "debris_flow"]);
 const NON_PLUVIAL_HAZARDS = new Set(["dam_breach_zas", "erosion_subsidence"]);
+/** @type {Record<string, { mm24?: number, mm72?: number, mm3?: number }>} */
 const RAIN_THRESHOLDS = {
   landslide: { mm24: 30, mm72: 80 },
   debris_flow: { mm24: 30, mm72: 80 },
@@ -79,6 +130,7 @@ const FALLBACK_RASTER_STYLE = {
   layers: [{ id: "osm-base", type: "raster", source: "osm" }],
 };
 
+/** @type {AtlasAppState} */
 const state = {
   isStaticMode: false,
   isNationalView: false,
@@ -106,16 +158,22 @@ const state = {
   lastReportContext: null,
 };
 
+/** @type {(view: "map" | "report") => void} */
 let setMobileView = () => {};
 
 const THEME_STORAGE_KEY = "ecobr:theme";
+/** @type {AtlasThemeMode[]} */
 const THEME_MODES = ["auto", "dark", "light"];
+/** @type {Record<AtlasThemeMode, string>} */
 const THEME_LABELS = {
   auto: "Tema: Auto",
   light: "Tema: Claro",
   dark: "Tema: Escuro",
 };
 
+/**
+ * @returns {AtlasThemeMode}
+ */
 function readStoredThemeMode() {
   try {
     const val = window.localStorage.getItem(THEME_STORAGE_KEY);
@@ -125,6 +183,9 @@ function readStoredThemeMode() {
   }
 }
 
+/**
+ * @returns {boolean}
+ */
 function isDarkThemeActive() {
   const attr = document.documentElement.getAttribute("data-theme");
   if (attr === "dark") return true;
@@ -132,12 +193,18 @@ function isDarkThemeActive() {
   return Boolean(window.matchMedia?.("(prefers-color-scheme: dark)")?.matches);
 }
 
+/**
+ * @returns {string}
+ */
 function getMapStyleUrl() {
   return isDarkThemeActive()
     ? "https://tiles.openfreemap.org/styles/dark"
     : "https://tiles.openfreemap.org/styles/positron";
 }
 
+/**
+ * @returns {void}
+ */
 function syncMapThemeStyle() {
   if (!state.map || state.fallbackApplied) return;
   const targetStyle = getMapStyleUrl();
@@ -146,6 +213,11 @@ function syncMapThemeStyle() {
   state.map.setStyle(targetStyle);
 }
 
+/**
+ * @param {AtlasThemeMode} mode
+ * @param {boolean} persist
+ * @returns {void}
+ */
 function applyThemeMode(mode, persist) {
   const root = document.documentElement;
   if (mode === "auto") {
@@ -172,6 +244,9 @@ function applyThemeMode(mode, persist) {
   syncMapThemeStyle();
 }
 
+/**
+ * @returns {boolean}
+ */
 function bindEcoPrefsBridge() {
   const bridge = window.AtlasEcoBr;
   if (!bridge?.initEcoPrefs || state.ecoPrefsBound) return false;
@@ -187,6 +262,9 @@ function bindEcoPrefsBridge() {
   return true;
 }
 
+/**
+ * @returns {void}
+ */
 function initThemeManager() {
   if (bindEcoPrefsBridge()) return;
 
@@ -199,6 +277,7 @@ function initThemeManager() {
     btn.addEventListener("click", () => {
       if (state.ecoPrefsBound) return;
       const osDark = Boolean(window.matchMedia?.("(prefers-color-scheme: dark)")?.matches);
+      /** @type {AtlasThemeMode[]} */
       const order = osDark ? ["auto", "light", "dark"] : THEME_MODES;
       const idx = order.indexOf(currentMode);
       currentMode = order[(idx + 1) % order.length];
@@ -228,6 +307,9 @@ function initThemeManager() {
   });
 }
 
+/**
+ * @returns {number | null}
+ */
 function parseMuniFromLocation() {
   try {
     const hash = String(window.location?.hash || "");
@@ -249,6 +331,10 @@ function parseMuniFromLocation() {
   return null;
 }
 
+/**
+ * @param {number | null | undefined} codeMuni
+ * @returns {string}
+ */
 function buildMuniShareUrl(codeMuni) {
   const baseHref = window.location?.href || "https://vstiago.github.io/atlas-risco-br/";
   try {
@@ -263,6 +349,10 @@ function buildMuniShareUrl(codeMuni) {
   }
 }
 
+/**
+ * @param {number | null | undefined} codeMuni
+ * @returns {void}
+ */
 function syncMuniHash(codeMuni) {
   try {
     const targetUrl = buildMuniShareUrl(codeMuni);
@@ -274,12 +364,16 @@ function syncMuniHash(codeMuni) {
   }
 }
 
+/**
+ * @returns {AtlasReportData | null}
+ */
 function buildAtlasReportData() {
   const bundle = state.cityBundle;
   if (!bundle?.profile) return null;
   const prof = bundle.profile;
-  const exp = bundle.exposure || {};
-  const hist = bundle.history || {};
+  const exp = bundle.exposure;
+  const hist = bundle.history;
+  /** @type {Partial<ReportContext>} */
   const ctx = state.lastReportContext || {};
   const codeMuni = prof.code_muni;
   const shareUrl = buildMuniShareUrl(codeMuni);
@@ -290,12 +384,13 @@ function buildAtlasReportData() {
   const rainText = ctx.eff24Display || "0 mm";
   const alertsCount = Number(ctx.alertsCount || 0);
   const hazardsCount = Number(prof.hazard_polygon_count || 0);
-  const popHigh = Number(exp.estimated_population_in_high_risk_polygons || 0);
-  const facInside = Array.isArray(exp.facilities_inside_risk_areas)
+  const popHigh = Number(exp?.estimated_population_in_high_risk_polygons || 0);
+  const facInside = Array.isArray(exp?.facilities_inside_risk_areas)
     ? exp.facilities_inside_risk_areas.length
     : 0;
-  const reconCount = Number(hist.federal_recognitions_count || 0);
+  const reconCount = Number(hist?.federal_recognitions_count || 0);
 
+  /** @type {string[]} */
   const highlights = [];
   if (state.selectedPointReport) {
     const pt = state.selectedPointReport;
@@ -344,6 +439,9 @@ function buildAtlasReportData() {
   };
 }
 
+/**
+ * @returns {void}
+ */
 function updatePrintDossier() {
   const headerEl = document.getElementById("print-dossier-header");
   const footerEl = document.getElementById("print-dossier-footer");
@@ -384,10 +482,17 @@ function updatePrintDossier() {
   }
 }
 
+/**
+ * @param {string} urlOrPath
+ * @returns {string}
+ */
 function absUrl(urlOrPath) {
   return new URL(urlOrPath, window.location.href).href;
 }
 
+/**
+ * @returns {void}
+ */
 function registerPmtilesProtocol() {
   if (!state.pmtilesRegistered && window.pmtiles && typeof maplibregl?.addProtocol === "function") {
     const protocol = new window.pmtiles.Protocol();
@@ -396,10 +501,18 @@ function registerPmtilesProtocol() {
   }
 }
 
+/**
+ * @param {number | null | undefined} n
+ * @returns {string}
+ */
 function fmtNum(n) {
   return typeof n === "number" ? n.toLocaleString("pt-BR") : "—";
 }
 
+/**
+ * @param {unknown} s
+ * @returns {string}
+ */
 function escapeHtml(s) {
   return String(s ?? "")
     .replaceAll("&", "&amp;")
@@ -409,6 +522,10 @@ function escapeHtml(s) {
     .replaceAll("'", "&#39;");
 }
 
+/**
+ * @param {string | null | undefined} raw
+ * @returns {string}
+ */
 function formatAlertTimestamp(raw) {
   if (!raw) return "—";
   try {
@@ -464,6 +581,10 @@ const PLUVIAL_INMET_TERMS = [
 const NEGATED_RAIN_RE =
   /\b(?:sem\s+previsao\s+de\s+chuva|sem\s+chuva|ausencia\s+de\s+chuva)\b/g;
 
+/**
+ * @param {string | null | undefined} text
+ * @returns {string}
+ */
 function normalizeAlertText(text) {
   return String(text || "")
     .normalize("NFKD")
@@ -471,6 +592,10 @@ function normalizeAlertText(text) {
     .toLowerCase();
 }
 
+/**
+ * @param {string | null | undefined} raw
+ * @returns {boolean | null}
+ */
 function classifySingleInmetText(raw) {
   const norm = normalizeAlertText(raw);
   if (!norm.trim()) return null;
@@ -488,10 +613,20 @@ function classifySingleInmetText(raw) {
   return null;
 }
 
+/**
+ * @param {string | null | undefined} eventType
+ * @param {string | null | undefined} [headline=""]
+ * @returns {boolean}
+ */
 function isHeatwaveInmetEvent(eventType, headline = "") {
   return normalizeAlertText(`${eventType || ""} ${headline || ""}`).includes("onda de calor");
 }
 
+/**
+ * @param {string | null | undefined} eventType
+ * @param {string | null | undefined} [headline=""]
+ * @returns {boolean}
+ */
 function isPluvialInmetEvent(eventType, headline = "") {
   const byType = classifySingleInmetText(eventType);
   if (byType !== null) return byType;
@@ -500,6 +635,12 @@ function isPluvialInmetEvent(eventType, headline = "") {
   return true;
 }
 
+/**
+ * @param {string} hazardCategory
+ * @param {AtlasLiveBundle | null} liveBundle
+ * @param {number | null} simRainMm
+ * @returns {AtlasDynamicStateResult}
+ */
 function classifyDynamicState(hazardCategory, liveBundle, simRainMm) {
   const alerts = liveBundle?.alerts?.active_alerts || [];
   for (const al of alerts) {
@@ -552,6 +693,12 @@ function classifyDynamicState(hazardCategory, liveBundle, simRainMm) {
   return { state: "baseline_structural", reason: null };
 }
 
+/**
+ * @param {number} lon
+ * @param {number} lat
+ * @param {Array<[number, number]>} ring
+ * @returns {boolean}
+ */
 function pointInRing(lon, lat, ring) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -563,13 +710,21 @@ function pointInRing(lon, lat, ring) {
   return inside;
 }
 
+/**
+ * @param {number} lon
+ * @param {number} lat
+ * @param {AtlasGeoJsonGeometry | null | undefined} geom
+ * @returns {boolean}
+ */
 function pointInFeature(lon, lat, geom) {
   if (!geom) return false;
   if (geom.type === "Polygon") {
-    return geom.coordinates.length > 0 && pointInRing(lon, lat, geom.coordinates[0]);
+    const coords = /** @type {Array<Array<[number, number]>>} */ (geom.coordinates);
+    return coords.length > 0 && pointInRing(lon, lat, coords[0]);
   }
   if (geom.type === "MultiPolygon") {
-    return geom.coordinates.some((poly) => poly.length > 0 && pointInRing(lon, lat, poly[0]));
+    const coords = /** @type {Array<Array<Array<[number, number]>>>} */ (geom.coordinates);
+    return coords.some((poly) => poly.length > 0 && pointInRing(lon, lat, poly[0]));
   }
   return false;
 }
@@ -577,6 +732,10 @@ function pointInFeature(lon, lat, geom) {
 window.classifyDynamicState = classifyDynamicState;
 window.pointInFeature = pointInFeature;
 
+/**
+ * @param {AtlasGeoJsonFeatureCollection<AtlasHazardProperties> | null | undefined} rawFc
+ * @returns {AtlasGeoJsonFeatureCollection<AtlasHazardProperties>}
+ */
 function enrichHazardGeoJSON(rawFc) {
   const feats = (rawFc?.features || []).map((f) => {
     const props = { ...f.properties };
@@ -588,6 +747,9 @@ function enrichHazardGeoJSON(rawFc) {
   return { type: "FeatureCollection", features: feats };
 }
 
+/**
+ * @returns {Promise<AtlasBootstrapPayload>}
+ */
 async function detectBootstrap() {
   const host = window.location.hostname || "";
   if (host.endsWith(".github.io") || host.endsWith(".pages.dev")) {
@@ -611,15 +773,24 @@ async function detectBootstrap() {
   return await sResp.json();
 }
 
+/**
+ * @template T
+ * @param {string} apiUrl
+ * @param {string} staticUrl
+ * @returns {Promise<T>}
+ */
 async function fetchModeJson(apiUrl, staticUrl) {
   const url = state.isStaticMode ? staticUrl : apiUrl;
   const resp = await fetch(url, { cache: "no-store" });
   if (!resp.ok) throw new Error(`HTTP ${resp.status} carregando ${url}`);
-  return await resp.json();
+  return /** @type {T} */ (await resp.json());
 }
 
+/**
+ * @returns {void}
+ */
 function renderCitySwitcher() {
-  const select = document.getElementById("city-select");
+  const select = /** @type {HTMLSelectElement | null} */ (document.getElementById("city-select"));
   if (!select || !state.bootstrap?.cities) return;
 
   const opts = [];
@@ -628,6 +799,7 @@ function renderCitySwitcher() {
   brOpt.textContent = "Brasil (5.573 municípios)";
   opts.push(brOpt);
 
+  /** @type {Set<number>} */
   const seenCodes = new Set();
   for (const c of state.bootstrap.cities) {
     seenCodes.add(Number(c.code_muni));
@@ -640,7 +812,7 @@ function renderCitySwitcher() {
   if (!state.isNationalView && state.currentCodeMuni && !seenCodes.has(Number(state.currentCodeMuni))) {
     const prof =
       Number(state.cityBundle?.profile?.code_muni) === Number(state.currentCodeMuni)
-        ? state.cityBundle.profile
+        ? state.cityBundle?.profile || null
         : null;
     const extraOpt = document.createElement("option");
     extraOpt.value = String(state.currentCodeMuni);
@@ -665,6 +837,10 @@ function renderCitySwitcher() {
   }
 }
 
+/**
+ * @param {maplibregl.Map} m
+ * @returns {void}
+ */
 function syncPmtilesFilters(m) {
   const excludeMuni =
     !state.isNationalView && state.cityBundle && state.currentCodeMuni
@@ -675,9 +851,13 @@ function syncPmtilesFilters(m) {
   }
 }
 
+/**
+ * @returns {void}
+ */
 function updateMapSources() {
   if (!state.mapReady || !state.map) return;
   const m = state.map;
+  /** @type {AtlasGeoJsonFeatureCollection<Record<string, unknown>>} */
   const emptyFc = { type: "FeatureCollection", features: [] };
 
   syncPmtilesFilters(m);
@@ -692,16 +872,20 @@ function updateMapSources() {
   }
 
   const hazData = enrichHazardGeoJSON(state.cityBundle.hazards_geojson);
-  m.getSource("hazards")?.setData(hazData);
+  m.getSource("hazards")?.setData(/** @type {Record<string, unknown>} */ (/** @type {unknown} */ (hazData)));
   m.getSource("facilities")?.setData(state.cityBundle.facilities_geojson);
   m.getSource("dams")?.setData(state.cityBundle.dams_geojson);
   m.getSource("gauges")?.setData(state.liveBundle?.gauges_geojson || emptyFc);
   m.getSource("inmet")?.setData(state.liveBundle?.inmet_geojson || emptyFc);
 }
 
+/**
+ * @returns {void}
+ */
 function syncLayerVisibility() {
-  if (!state.mapReady) return;
+  if (!state.mapReady || !state.map) return;
   const m = state.map;
+  /** @type {Record<string, string[]>} */
   const toggleMap = {
     "layer-hazards": ["hazards-fill", "hazards-outline", "pm-hazards-fill", "pm-hazards-outline"],
     "layer-dams": ["dams-circle", "pm-dams-circle"],
@@ -710,7 +894,8 @@ function syncLayerVisibility() {
     "layer-inmet": ["inmet-fill", "inmet-outline"],
   };
   for (const [checkboxId, layerIds] of Object.entries(toggleMap)) {
-    const checked = document.getElementById(checkboxId)?.checked ?? true;
+    const cb = /** @type {HTMLInputElement | null} */ (document.getElementById(checkboxId));
+    const checked = cb?.checked ?? true;
     const vis = checked ? "visible" : "none";
     for (const lid of layerIds) {
       if (m.getLayer(lid)) m.setLayoutProperty(lid, "visibility", vis);
@@ -718,8 +903,12 @@ function syncLayerVisibility() {
   }
 }
 
+/**
+ * @returns {void}
+ */
 function renderInspector() {
   const el = document.getElementById("inspector-content");
+  if (!el) return;
   const mobileReportTab = document.getElementById("tab-mobile-report");
   if (!state.cityBundle) {
     if (!state.isNationalView) return;
@@ -772,13 +961,15 @@ function renderInspector() {
     mobileReportTab.textContent = alerts.length > 0 ? `Relatório (${alerts.length})` : "Relatório";
   }
 
-  const simActive = state.simRainMm !== null;
-  const eff24Val = simActive ? state.simRainMm : (rain?.effective_24h_mm ?? 0);
-  const eff72Val = simActive
-    ? Math.max(state.simRainMm, rain?.effective_72h_mm ?? 0)
-    : (rain?.effective_72h_mm ?? 0);
-  const eff3Val = simActive ? state.simRainMm * 0.35 : (rain?.effective_3h_mm ?? 0);
-  const eff24Display = simActive ? `${state.simRainMm} mm (Simulado)` : `${eff24Val} mm`;
+  const simRainMm = state.simRainMm;
+  const simActive = simRainMm !== null;
+  const eff24Val = simRainMm !== null ? simRainMm : (rain?.effective_24h_mm ?? 0);
+  const eff72Val =
+    simRainMm !== null
+      ? Math.max(simRainMm, rain?.effective_72h_mm ?? 0)
+      : (rain?.effective_72h_mm ?? 0);
+  const eff3Val = simRainMm !== null ? simRainMm * 0.35 : (rain?.effective_3h_mm ?? 0);
+  const eff24Display = simRainMm !== null ? `${simRainMm} mm (Simulado)` : `${eff24Val} mm`;
 
   const rainWatch = eff24Val >= 30 || eff72Val >= 80 || eff3Val >= 20;
   const alertSectionCls =
@@ -1069,7 +1260,9 @@ function renderInspector() {
       if (t === "stable") return '<span class="status-badge">→ Estável</span>';
       return '<span class="status-badge">N/D</span>';
     };
-    const rows = [cp.landslide, cp.flood_flash_flood, cp.water_stress_drought].filter(Boolean);
+    const rows = [cp.landslide, cp.flood_flash_flood, cp.water_stress_drought].filter(
+      /** @returns {h is AtlasHazardProjection} */ (h) => Boolean(h),
+    );
     html += `
       <section class="panel-section" id="climate-projections-card">
         <div class="section-title">
@@ -1160,8 +1353,8 @@ function renderInspector() {
 
   el.querySelectorAll("[data-fly-lon]").forEach((node) => {
     const flyToFacility = () => {
-      const lon = parseFloat(node.getAttribute("data-fly-lon"));
-      const lat = parseFloat(node.getAttribute("data-fly-lat"));
+      const lon = parseFloat(node.getAttribute("data-fly-lon") || "");
+      const lat = parseFloat(node.getAttribute("data-fly-lat") || "");
       setMobileView("map");
       state.map?.resize?.();
       if (state.map && Number.isFinite(lon) && Number.isFinite(lat)) {
@@ -1170,7 +1363,8 @@ function renderInspector() {
     };
     node.addEventListener("click", flyToFacility);
     node.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" || ev.key === " ") {
+      const keyEv = /** @type {KeyboardEvent} */ (ev);
+      if (keyEv.key === "Enter" || keyEv.key === " ") {
         ev.preventDefault();
         flyToFacility();
       }
@@ -1178,8 +1372,10 @@ function renderInspector() {
   });
 }
 
+/** @returns {void} */
 function bindInspectorShareActions() {
   const feedbackEl = document.getElementById("inspector-share-feedback");
+  /** @param {string} msg */
   const setFeedback = (msg) => {
     if (feedbackEl) feedbackEl.textContent = msg;
   };
@@ -1282,6 +1478,10 @@ function bindInspectorShareActions() {
   });
 }
 
+/**
+ * @param {string} query
+ * @returns {Promise<AtlasMunicipalityHit[]>}
+ */
 async function fetchMunicipalities(query) {
   const q = (query || "").trim();
   if (!q) return [];
@@ -1303,6 +1503,10 @@ async function fetchMunicipalities(query) {
       // Fallback to pilot list
     }
   }
+  /**
+   * @param {unknown} s
+   * @returns {string}
+   */
   const norm = (s) =>
     String(s || "")
       .normalize("NFD")
@@ -1314,6 +1518,7 @@ async function fetchMunicipalities(query) {
     .slice(0, 12);
 }
 
+/** @returns {void} */
 function clearSuggestions() {
   const list = document.getElementById("search-suggestions");
   if (list) {
@@ -1322,6 +1527,10 @@ function clearSuggestions() {
   }
 }
 
+/**
+ * @param {AtlasMunicipalityHit[]} items
+ * @returns {void}
+ */
 function renderSuggestions(items) {
   const list = document.getElementById("search-suggestions");
   if (!list) return;
@@ -1350,7 +1559,7 @@ function renderSuggestions(items) {
     };
     el.addEventListener("click", pick);
     el.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter") {
+      if (/** @type {KeyboardEvent} */ (ev).key === "Enter") {
         ev.preventDefault();
         pick();
       }
@@ -1358,8 +1567,9 @@ function renderSuggestions(items) {
   });
 }
 
+/** @returns {void} */
 function setupAutocomplete() {
-  const input = document.getElementById("search-input");
+  const input = /** @type {HTMLInputElement | null} */ (document.getElementById("search-input"));
   if (!input) return;
   input.addEventListener("input", () => {
     const val = input.value.trim();
@@ -1377,10 +1587,11 @@ function setupAutocomplete() {
   });
   document.addEventListener("click", (ev) => {
     const form = document.getElementById("search-form");
-    if (form && !form.contains(ev.target)) clearSuggestions();
+    if (form && !form.contains(/** @type {Node | null} */ (ev.target))) clearSuggestions();
   });
 }
 
+/** @returns {void} */
 function selectBrazilOverview() {
   state.selectReqId++;
   state.isNationalView = true;
@@ -1408,6 +1619,10 @@ function selectBrazilOverview() {
   renderInspector();
 }
 
+/**
+ * @param {number | string} codeMuni
+ * @returns {AtlasLiveBundle | null}
+ */
 function synthesizeCityLiveFromNational(codeMuni) {
   const nl = state.nationalLive;
   if (!nl) return null;
@@ -1416,7 +1631,7 @@ function synthesizeCityLiveFromNational(codeMuni) {
   const inmetIds = nl.inmet_alert_ids_by_muni?.[key] || [];
   const inmetAlerts = inmetIds
     .map((aid) => nl.inmet_alerts_by_id?.[aid])
-    .filter(Boolean);
+    .filter(/** @returns {a is AtlasActiveAlert} */ (a) => Boolean(a));
   const activeAlerts = [...cemAlerts, ...inmetAlerts];
   const muniRain = nl.muni_rain_max_24h?.[key] || null;
   const max24 = muniRain?.max_24h_mm ?? null;
@@ -1424,9 +1639,10 @@ function synthesizeCityLiveFromNational(codeMuni) {
     (f) => String(f.properties?.codibge) === key
   );
   const inmetIdSet = new Set(inmetIds);
-  const muniInmetPolys = (nl.inmet_geojson?.features || []).filter((f) =>
-    inmetIdSet.has(f.properties?.alert_id)
-  );
+  const muniInmetPolys = (nl.inmet_geojson?.features || []).filter((f) => {
+    const aid = f.properties?.alert_id;
+    return typeof aid === "string" && inmetIdSet.has(aid);
+  });
   return {
     alerts: {
       code_muni: Number(codeMuni),
@@ -1452,6 +1668,11 @@ function synthesizeCityLiveFromNational(codeMuni) {
 
 const STATIC_PILOT_CODES = new Set([3303906, 4314902, 3550704, 2611606, 2704302, 3109006]);
 
+/**
+ * @param {number | string} codeMuni
+ * @param {string | null} [labelHint]
+ * @returns {Promise<void>}
+ */
 async function selectCity(codeMuni, labelHint = null) {
   const targetMuni = Number(codeMuni);
   const reqId = ++state.selectReqId;
@@ -1470,11 +1691,13 @@ async function selectCity(codeMuni, labelHint = null) {
   }
   renderCitySwitcher();
 
-  const useWasmDirect =
+  const duckDb = window.AtlasDuckDB;
+  const useWasmDirect = Boolean(
     state.isStaticMode &&
-    !STATIC_PILOT_CODES.has(targetMuni) &&
-    state.bootstrap?.has_duckdb_wasm &&
-    window.AtlasDuckDB?.getCityBundle;
+      !STATIC_PILOT_CODES.has(targetMuni) &&
+      state.bootstrap?.has_duckdb_wasm &&
+      duckDb?.getCityBundle
+  );
 
   if (useWasmDirect) {
     const el = document.getElementById("inspector-content");
@@ -1483,14 +1706,15 @@ async function selectCity(codeMuni, labelHint = null) {
     }
   }
 
-  const cityPromise = useWasmDirect
-    ? window.AtlasDuckDB.getCityBundle(targetMuni)
-    : fetchModeJson(`/api/city/${targetMuni}`, `./data/city_${targetMuni}.json`).catch(async (err) => {
-        if (state.isStaticMode && state.bootstrap?.has_duckdb_wasm && window.AtlasDuckDB?.getCityBundle) {
-          return await window.AtlasDuckDB.getCityBundle(targetMuni);
-        }
-        throw err;
-      });
+  const cityPromise =
+    useWasmDirect && duckDb
+      ? duckDb.getCityBundle(targetMuni)
+      : fetchModeJson(`/api/city/${targetMuni}`, `./data/city_${targetMuni}.json`).catch(async (err) => {
+          if (state.isStaticMode && state.bootstrap?.has_duckdb_wasm && duckDb?.getCityBundle) {
+            return await duckDb.getCityBundle(targetMuni);
+          }
+          throw err;
+        });
   const livePromise =
     state.isStaticMode && !STATIC_PILOT_CODES.has(targetMuni)
       ? Promise.resolve(synthesizeCityLiveFromNational(targetMuni))
@@ -1551,9 +1775,20 @@ async function selectCity(codeMuni, labelHint = null) {
   renderInspector();
 }
 
+/**
+ * @param {number} lon
+ * @param {number} lat
+ * @param {AtlasCepMeta | null} [cepMeta]
+ * @returns {AtlasPointReport}
+ */
 function inspectPointStatic(lon, lat, cepMeta = null) {
+  const bundle = state.cityBundle;
+  if (!bundle) {
+    throw new Error("Município ainda não carregado.");
+  }
+  /** @type {AtlasStructuralHazardHit[]} */
   const hits = [];
-  for (const f of state.cityBundle?.hazards_geojson?.features || []) {
+  for (const f of bundle.hazards_geojson?.features || []) {
     if (pointInFeature(lon, lat, f.geometry)) {
       const p = f.properties;
       const dyn = classifyDynamicState(p.hazard_category, state.liveBundle, state.simRainMm);
@@ -1570,7 +1805,7 @@ function inspectPointStatic(lon, lat, cepMeta = null) {
       });
     }
   }
-  const prof = state.cityBundle.profile;
+  const prof = bundle.profile;
   const inHigh = hits.some((h) => ["R4_very_high", "R3_high", "zas_self_rescue", "zss_secondary"].includes(h.risk_tier));
   return {
     resolved_location: {
@@ -1590,6 +1825,10 @@ function inspectPointStatic(lon, lat, cepMeta = null) {
   };
 }
 
+/**
+ * @param {string} messageHtml
+ * @returns {void}
+ */
 function showInspectorMessage(messageHtml) {
   const el = document.getElementById("inspector-content");
   if (!el) return;
@@ -1602,6 +1841,12 @@ function showInspectorMessage(messageHtml) {
   }
 }
 
+/**
+ * @param {number} lon
+ * @param {number} lat
+ * @param {string | null} [cepStr]
+ * @returns {Promise<void>}
+ */
 async function handleQueryPoint(lon, lat, cepStr = null) {
   if (!state.isStaticMode) {
     try {
@@ -1627,11 +1872,13 @@ async function handleQueryPoint(lon, lat, cepStr = null) {
           await selectCity(resolvedMuni, labelHint);
         }
         if (state.searchMarker) state.searchMarker.remove();
-        state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" })
-          .setLngLat([report.resolved_location.lon, report.resolved_location.lat])
-          .addTo(state.map);
+        if (state.map) {
+          state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" })
+            .setLngLat([report.resolved_location.lon, report.resolved_location.lat])
+            .addTo(state.map);
+          state.map.flyTo({ center: [report.resolved_location.lon, report.resolved_location.lat], zoom: 14.5 });
+        }
         state.selectedPointReport = report;
-        state.map.flyTo({ center: [report.resolved_location.lon, report.resolved_location.lat], zoom: 14.5 });
         renderInspector();
         return;
       }
@@ -1676,11 +1923,13 @@ async function handleQueryPoint(lon, lat, cepStr = null) {
         await selectCity(rm, hint);
       }
       if (state.searchMarker) state.searchMarker.remove();
-      state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" })
-        .setLngLat([lon, lat])
-        .addTo(state.map);
+      if (state.map) {
+        state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" })
+          .setLngLat([lon, lat])
+          .addTo(state.map);
+        state.map.flyTo({ center: [lon, lat], zoom: Math.max(state.map.getZoom(), 14.2) });
+      }
       state.selectedPointReport = report;
-      state.map.flyTo({ center: [lon, lat], zoom: Math.max(state.map.getZoom(), 14.2) });
       renderInspector();
       return;
     } catch (_) {
@@ -1690,15 +1939,22 @@ async function handleQueryPoint(lon, lat, cepStr = null) {
 
   if (!state.cityBundle) return;
   if (state.searchMarker) state.searchMarker.remove();
-  state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" }).setLngLat([lon, lat]).addTo(state.map);
+  if (state.map) {
+    state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" }).setLngLat([lon, lat]).addTo(state.map);
+    state.map.flyTo({ center: [lon, lat], zoom: 14.5 });
+  }
   state.selectedPointReport = inspectPointStatic(lon, lat);
-  state.map.flyTo({ center: [lon, lat], zoom: 14.5 });
   renderInspector();
 }
 
+/**
+ * @param {Event} ev
+ * @returns {Promise<void>}
+ */
 async function handleSearchSubmit(ev) {
   ev.preventDefault();
-  const q = document.getElementById("search-input").value.trim();
+  const input = /** @type {HTMLInputElement | null} */ (document.getElementById("search-input"));
+  const q = input ? input.value.trim() : "";
   if (!q) return;
   clearSuggestions();
 
@@ -1721,8 +1977,10 @@ async function handleSearchSubmit(ev) {
         ? inspectPointStatic(lon, lat, { isGeneral: true })
         : inspectPointStatic(lon, lat, { isGeneral: false });
       if (state.searchMarker) state.searchMarker.remove();
-      state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" }).setLngLat([lon, lat]).addTo(state.map);
-      state.map.flyTo({ center: [lon, lat], zoom: 14.5 });
+      if (state.map) {
+        state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" }).setLngLat([lon, lat]).addTo(state.map);
+        state.map.flyTo({ center: [lon, lat], zoom: 14.5 });
+      }
       renderInspector();
       return;
     }
@@ -1742,11 +2000,13 @@ async function handleSearchSubmit(ev) {
             state.simRainMm
           );
           if (state.searchMarker) state.searchMarker.remove();
-          state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" })
-            .setLngLat([hit.lon, hit.lat])
-            .addTo(state.map);
+          if (state.map) {
+            state.searchMarker = new maplibregl.Marker({ color: "#1d4ed8" })
+              .setLngLat([hit.lon, hit.lat])
+              .addTo(state.map);
+            state.map.flyTo({ center: [hit.lon, hit.lat], zoom: 14.5 });
+          }
           state.selectedPointReport = report;
-          state.map.flyTo({ center: [hit.lon, hit.lat], zoom: 14.5 });
           renderInspector();
           return;
         }
@@ -1772,6 +2032,10 @@ async function handleSearchSubmit(ev) {
   );
 }
 
+/**
+ * @param {maplibregl.Map} map
+ * @returns {void}
+ */
 function ensureCustomLayers(map) {
   if (state.bootstrap?.has_pmtiles && state.bootstrap?.pmtiles_url && !map.getSource("atlas_pm")) {
     registerPmtilesProtocol();
@@ -2025,6 +2289,7 @@ function ensureCustomLayers(map) {
   }
 }
 
+/** @returns {void} */
 function initMap() {
   registerPmtilesProtocol();
   const initialStyle = getMapStyleUrl();
@@ -2066,12 +2331,14 @@ function initMap() {
       if (state.isNationalView && map.getZoom() < 7.5 && map.getLayer("pm-munis-fill")) {
         const feats = map.queryRenderedFeatures(ev.point, { layers: ["pm-munis-fill"] });
         const cm = feats?.[0]?.properties?.code_muni;
-        if (cm) {
+        if ((typeof cm === "number" || typeof cm === "string") && cm) {
           selectCity(cm);
           return;
         }
       }
-      handleQueryPoint(ev.lngLat.lng, ev.lngLat.lat);
+      if (ev.lngLat) {
+        handleQueryPoint(ev.lngLat.lng, ev.lngLat.lat);
+      }
     });
 
     if (state.cityBundle) {
@@ -2089,6 +2356,7 @@ function initMap() {
   state.map = map;
 }
 
+/** @returns {Promise<void>} */
 async function loadNationalLive() {
   if (state.bootstrap?.has_live_national === false) return;
   try {
@@ -2113,17 +2381,18 @@ async function loadNationalLive() {
   }
 }
 
+/** @returns {void} */
 function setupUiChrome() {
   initThemeManager();
 
-  const ecoSwitcher = document.getElementById("eco-switcher");
+  const ecoSwitcher = /** @type {HTMLDetailsElement | null} */ (document.getElementById("eco-switcher"));
   const ecoSummary = ecoSwitcher?.querySelector("summary");
   if (ecoSwitcher) {
     ecoSwitcher.addEventListener("toggle", () => {
       ecoSummary?.setAttribute("aria-expanded", ecoSwitcher.open ? "true" : "false");
     });
     document.addEventListener("click", (ev) => {
-      if (ecoSwitcher.open && !ecoSwitcher.contains(ev.target)) {
+      if (ecoSwitcher.open && !ecoSwitcher.contains(/** @type {Node | null} */ (ev.target))) {
         ecoSwitcher.open = false;
       }
     });
@@ -2148,9 +2417,15 @@ function setupUiChrome() {
     });
   }
 
+  /**
+   * @param {string} modalId
+   * @param {string[]} openBtnIds
+   * @param {string} closeBtnId
+   */
   const bindDialogModal = (modalId, openBtnIds, closeBtnId) => {
-    const modal = document.getElementById(modalId);
-    if (!modal) return;
+    const modalEl = document.getElementById(modalId);
+    if (!modalEl) return;
+    const modal = /** @type {HTMLDialogElement} */ (modalEl);
     const openModal = () => {
       if (typeof modal.showModal === "function") {
         modal.showModal();
@@ -2205,7 +2480,10 @@ function setupUiChrome() {
     { btn: document.getElementById("mobile-layers-toggle"), panel: document.getElementById("layer-controls") },
     { btn: document.getElementById("mobile-rain-toggle"), panel: document.getElementById("rain-sim-panel") },
     { btn: document.getElementById("mobile-legend-toggle"), panel: document.getElementById("legend-card") },
-  ].filter((p) => p.btn && p.panel);
+  ].filter(
+    /** @returns {p is { btn: HTMLElement, panel: HTMLElement }} */
+    (p) => Boolean(p.btn && p.panel),
+  );
 
   overlayPairs.forEach((pair) => {
     pair.btn.addEventListener("click", () => {
@@ -2215,7 +2493,7 @@ function setupUiChrome() {
         other.panel.classList.toggle("is-open", open);
         other.btn.setAttribute("aria-expanded", String(open));
       });
-      if (pair.panel === rainSimPanel && willOpen) {
+      if (pair.panel === rainSimPanel && willOpen && rainSimPanel) {
         if (rainSimBody) rainSimBody.hidden = false;
         rainSimPanel.classList.remove("is-collapsed");
         if (rainSimToggle) {
@@ -2240,50 +2518,59 @@ function setupUiChrome() {
   });
 }
 
+/** @returns {Promise<void>} */
 async function bootstrap() {
   setupUiChrome();
   state.bootstrap = await detectBootstrap();
   const ufCount = state.bootstrap.installed_uf_count ?? 0;
   const pilotCount = state.bootstrap.cities?.length ?? 6;
   const coverageText = ufCount > 0 ? `${ufCount} UFs` : `${pilotCount} cidades piloto`;
-  document.getElementById("snapshot-label").textContent =
-    `Mapa de risco climático · ${coverageText} · dados ${state.bootstrap.snapshot_tag}`;
+  const snapshotLabel = document.getElementById("snapshot-label");
+  if (snapshotLabel) {
+    snapshotLabel.textContent =
+      `Mapa de risco climático · ${coverageText} · dados ${state.bootstrap.snapshot_tag}`;
+  }
 
   initMap();
   setupAutocomplete();
   loadNationalLive();
 
-  document.getElementById("search-form").addEventListener("submit", handleSearchSubmit);
+  document.getElementById("search-form")?.addEventListener("submit", handleSearchSubmit);
 
   document.querySelectorAll("#layer-controls input[type='checkbox']").forEach((cb) => {
     cb.addEventListener("change", syncLayerVisibility);
   });
 
-  const slider = document.getElementById("rain-sim-slider");
+  const slider = /** @type {HTMLInputElement | null} */ (document.getElementById("rain-sim-slider"));
   const simVal = document.getElementById("rain-sim-value");
   const simBadge = document.getElementById("sim-badge");
   const resetBtn = document.getElementById("rain-sim-reset");
 
-  slider.addEventListener("input", () => {
+  slider?.addEventListener("input", () => {
     const val = Number(slider.value);
     if (val <= 0) {
       state.simRainMm = null;
-      simVal.textContent = "Agora";
-      simBadge.textContent = "TEMPO REAL";
-      simBadge.classList.remove("sim-active");
-      resetBtn.hidden = true;
+      if (simVal) simVal.textContent = "Agora";
+      if (simBadge) {
+        simBadge.textContent = "TEMPO REAL";
+        simBadge.classList.remove("sim-active");
+      }
+      if (resetBtn) resetBtn.hidden = true;
     } else {
       state.simRainMm = val;
-      simVal.textContent = `${val} mm`;
-      simBadge.textContent = "MODO SIMULAÇÃO";
-      simBadge.classList.add("sim-active");
-      resetBtn.hidden = false;
+      if (simVal) simVal.textContent = `${val} mm`;
+      if (simBadge) {
+        simBadge.textContent = "MODO SIMULAÇÃO";
+        simBadge.classList.add("sim-active");
+      }
+      if (resetBtn) resetBtn.hidden = false;
     }
     updateMapSources();
     renderInspector();
   });
 
-  resetBtn.addEventListener("click", () => {
+  resetBtn?.addEventListener("click", () => {
+    if (!slider) return;
     slider.value = "0";
     slider.dispatchEvent(new Event("input"));
   });
@@ -2295,5 +2582,8 @@ async function bootstrap() {
 }
 
 bootstrap().catch((err) => {
-  document.getElementById("inspector-content").innerHTML = `<p class="muted">Erro ao inicializar: ${escapeHtml(err.message)}</p>`;
+  const inspectorEl = document.getElementById("inspector-content");
+  if (inspectorEl) {
+    inspectorEl.innerHTML = `<p class="muted">Erro ao inicializar: ${escapeHtml(err.message)}</p>`;
+  }
 });
