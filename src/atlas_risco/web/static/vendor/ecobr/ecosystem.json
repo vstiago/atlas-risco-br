@@ -15,12 +15,12 @@
       "version": null,
       "mcpRegistryName": null,
       "mcpCommand": null,
-      "modulesCount": 92,
+      "modulesCount": 110,
       "modulesUnit": "assuntos indexados",
       "mcpToolsCount": 0,
       "accentLight": "#146341",
       "accentDark": "#56d6a0",
-      "description": "Ferramentas gratuitas, offline e sem cadastro para direitos sociais, CLT, INSS, MEI, estudantes e risco climático no Brasil."
+      "description": "Ferramentas gratuitas, offline e sem cadastro para direitos sociais, CLT, INSS, MEI, estudantes, saúde e risco climático no Brasil."
     },
     {
       "id": "direitos",
@@ -60,15 +60,31 @@
       "navLabel": "Estudante",
       "url": "https://vstiago.github.io/estudante-br/",
       "repoUrl": "https://github.com/vstiago/estudante-br",
-      "version": "0.7.1",
+      "version": "0.12.0",
       "mcpRegistryName": "io.github.vstiago/estudante-br",
       "mcpCommand": "uvx estudante-br serve",
-      "modulesCount": 16,
+      "modulesCount": 27,
       "modulesUnit": "ferramentas",
-      "mcpToolsCount": 24,
+      "mcpToolsCount": 36,
       "accentLight": "#234fa8",
       "accentDark": "#7db1ff",
-      "description": "16 ferramentas 100% offline e privadas para estudantes: SISU, Cotas, FIES, IF/ETEC/CNCT, EJA, Educação Básica/IDEB, Redação ENEM, Simulados, Estágio e Meia-Entrada."
+      "description": "27 ferramentas 100% offline e privadas para estudantes: SISU, Cotas, FIES, ProUni, Seriados, Olimpíadas, Graduação (CR/IRA, ACC, ABNT), Pós/Sucupira, IF/ETEC/CNCT, TRI/.ics, Redação, EJA, Básica (IDEB/Creche), Estágio e Meia-Entrada."
+    },
+    {
+      "id": "saude",
+      "name": "saude-br",
+      "navLabel": "Saúde",
+      "url": "https://vstiago.github.io/saude-br/",
+      "repoUrl": "https://github.com/vstiago/saude-br",
+      "version": "0.3.0",
+      "mcpRegistryName": "io.github.vstiago/saude-br",
+      "mcpCommand": "uvx saude-br mcp",
+      "modulesCount": 7,
+      "modulesUnit": "ferramentas",
+      "mcpToolsCount": 13,
+      "accentLight": "#b4233d",
+      "accentDark": "#ff7b8e",
+      "description": "7 ferramentas gratuitas, 100% offline e sem cadastro sobre SUS, ANVISA/CMED, Farmácia Popular (41 itens), RENAME/CEAF (LME/PCDT), Planos de Saúde (ANS/Rol TUSS), Vacinas PNI 2026 e Direitos do Paciente."
     },
     {
       "id": "atlas",

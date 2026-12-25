@@ -7,7 +7,7 @@
 - Pacote PyPI: `atlas-risco-br` (`v0.2.1`, Python `>=3.12`) — `uvx atlas-risco-br` / `uvx --from atlas-risco-br risco status`
 - Official MCP Registry: `io.github.vstiago/atlas-risco-br`
 - Snapshot Compilado (`27 UFs`, GeoParquet 1.1 / `OGC:CRS84`): https://github.com/vstiago/atlas-risco-br/releases/tag/data-v2026.12.06
-- Ecossistema Aberto BR: [Portal Cidadão](https://vstiago.github.io/), [`direitos-br`](https://vstiago.github.io/direitos-br/), [`mei-br`](https://vstiago.github.io/mei-br/), [`estudante-br`](https://vstiago.github.io/estudante-br/).
+- Ecossistema Aberto BR: [Portal Cidadão](https://vstiago.github.io/), [`direitos-br`](https://vstiago.github.io/direitos-br/), [`mei-br`](https://vstiago.github.io/mei-br/), [`estudante-br`](https://vstiago.github.io/estudante-br/), [`saude-br`](https://vstiago.github.io/saude-br/).
 
 ## Aviso de Segurança de Vida (Life-Safety Disclaimer)
 
