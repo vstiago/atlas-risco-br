@@ -15,12 +15,12 @@
       "version": null,
       "mcpRegistryName": null,
       "mcpCommand": null,
-      "modulesCount": 135,
+      "modulesCount": 141,
       "modulesUnit": "assuntos indexados",
       "mcpToolsCount": 0,
       "accentLight": "#146341",
       "accentDark": "#56d6a0",
-      "description": "Ferramentas gratuitas, offline e sem cadastro para direitos sociais, CLT, INSS, MEI, estudantes, saúde e risco climático no Brasil."
+      "description": "Ferramentas gratuitas, offline e sem cadastro para direitos sociais, CLT, INSS, MEI, estudantes, saúde, campo e risco climático no Brasil."
     },
     {
       "id": "direitos",
@@ -85,6 +85,22 @@
       "accentLight": "#b4233d",
       "accentDark": "#ff7b8e",
       "description": "32 ferramentas gratuitas, 100% offline e sem cadastro em 5 categorias sobre SUS, medicamentos (ANVISA/CMED/PFPB/RENAME/receitas), Planos de Saúde (ANS/Rol TUSS/operadoras), Vacinas PNI 2026 e Direitos do Paciente."
+    },
+    {
+      "id": "campo",
+      "name": "campo-br",
+      "navLabel": "Campo",
+      "url": "https://vstiago.github.io/campo-br/",
+      "repoUrl": "https://github.com/vstiago/campo-br",
+      "version": "0.6.0",
+      "mcpRegistryName": "io.github.vstiago/campo-br",
+      "mcpCommand": "uvx campo-br serve",
+      "modulesCount": 20,
+      "modulesUnit": "ferramentas",
+      "mcpToolsCount": 26,
+      "accentLight": "#8a5a12",
+      "accentDark": "#f0b857",
+      "description": "20 ferramentas gratuitas, 100% offline e sem cadastro para produtores rurais: Raio-X v2, ZARC 2026/27 (5.573 municípios), FUNRURAL 2027, Reforma LC 214/2025, Plano Safra/PROAGRO/Garantia-Safra, ITR/VTN 2026, IRPF/LCDPR, Calendário .ics, Segurado Especial, Trabalho Rural, PNAE 45%/PAA, PGPM/PGPAF + SISSER/PSR, Contratos Agrários, PF vs. PJ Rural 2027, Renegociação de Crédito, Romaneio de Grãos, Pecuária/ITR, Canivete Agronômico, Energia/Irrigação e Delta-T 72h."
     },
     {
       "id": "atlas",

@@ -247,6 +247,7 @@ def test_eco_wbs_2_5_wave2_regressions() -> None:
     assert '<nav class="eco-switcher-menu"' in index_html
     assert 'role="menu"' not in index_html
     assert 'role="menuitem"' not in index_html
+    assert "https://vstiago.github.io/campo-br/" in index_html
     assert "https://vstiago.github.io/dev/" in index_html
 
     sibling_links = re.findall(r'<a[^>]*href="https://vstiago\.github\.io/[^"]*"[^>]*>', index_html)
