@@ -1337,6 +1337,32 @@ function renderInspector() {
     </section>
   `;
 
+  // 6. Contextual Companion Links (Ecossistema Aberto BR — same-tab, Zero-PII)
+  html += `
+    <section class="panel-section no-print" id="eco-companion-card" aria-label="Portais complementares do Ecossistema Aberto BR">
+      <div class="section-title">
+        <span>Ecossistema Aberto BR · Próximos Passos</span>
+        <span class="status-badge">Zero-PII</span>
+      </div>
+      <ul class="item-list">
+        <li class="item-row">
+          <a href="https://vstiago.github.io/campo-br/zarc/"><strong>ZARC 2026/27 &amp; Risco Climático (campo-br) →</strong></a><br/>
+          <span class="muted">Produtor rural: janelas de plantio, solos AD1–AD6 e enquadramento PROAGRO.</span>
+        </li>
+        <li class="item-row">
+          <a href="https://vstiago.github.io/campo-br/garantia-safra/"><strong>Garantia-Safra (campo-br) →</strong></a> ·
+          <a href="https://vstiago.github.io/campo-br/renegociacao-credito/"><strong>Renegociação MCR 2-6-4 →</strong></a><br/>
+          <span class="muted">Use o histórico de decretos S2iD/DOU acima para instruir perda de safra e alongamento rural.</span>
+        </li>
+        <li class="item-row">
+          <a href="https://vstiago.github.io/estudante-br/escolas/"><strong>Escolas &amp; IDEB (estudante-br) →</strong></a> ·
+          <a href="https://vstiago.github.io/saude-br/unidades-sus/"><strong>Unidades SUS / CNES (saude-br) →</strong></a><br/>
+          <span class="muted">Consulte detalhes das escolas INEP e unidades de saúde CNES no município.</span>
+        </li>
+      </ul>
+    </section>
+  `;
+
   el.innerHTML = html;
 
   bindInspectorShareActions();

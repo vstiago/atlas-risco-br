@@ -255,6 +255,19 @@ def test_eco_wbs_2_5_wave2_regressions() -> None:
     for link in sibling_links:
         assert 'target="_blank"' not in link
 
+    assert 'id="eco-companion-card"' in app_js
+    for companion_url in (
+        "https://vstiago.github.io/campo-br/zarc/",
+        "https://vstiago.github.io/campo-br/garantia-safra/",
+        "https://vstiago.github.io/campo-br/renegociacao-credito/",
+        "https://vstiago.github.io/estudante-br/escolas/",
+        "https://vstiago.github.io/saude-br/unidades-sus/",
+    ):
+        assert companion_url in app_js
+    assert not re.search(
+        r'href="https://vstiago\.github\.io/[^"]*"[^>]*target="_blank"', app_js
+    )
+
     # Inspector risk semaphore, keyboard fly-to, non-mutating city list, dark map controls, and print reset
     assert "risk-semaphore" in app_js
     assert "tech-details" in app_js
