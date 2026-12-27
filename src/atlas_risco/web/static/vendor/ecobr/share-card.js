@@ -77,6 +77,14 @@ export const CARD_PALETTES = Object.freeze({
     accentBorder: "#C2D3F4",
     defaultBaseUrl: "https://vstiago.github.io/estudante-br/",
   },
+  campo: {
+    appName: "campo-br",
+    accent: "#8A5A12",
+    accentSoft: "#FBF3E4",
+    accentInk: "#5C3B09",
+    accentBorder: "#E5CFA6",
+    defaultBaseUrl: "https://vstiago.github.io/campo-br/",
+  },
   atlas: {
     appName: "atlas-risco-br",
     accent: "#156599",
