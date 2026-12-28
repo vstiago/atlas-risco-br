@@ -4,15 +4,17 @@ from __future__ import annotations
 
 from typing import Any
 
+from ecobr_core.mcp import READ_ONLY_ANNOTATIONS, run_stdio_server
 from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
 
 from atlas_risco.engine import AtlasEngine
 
-READ_ONLY_ANNOTATIONS = ToolAnnotations(
+LIVE_READ_ONLY_ANNOTATIONS = ToolAnnotations(
     read_only_hint=True,
     destructive_hint=False,
     idempotent_hint=True,
+    open_world_hint=True,
 )
 
 mcp = MCPServer("atlas-risco-br")
@@ -26,7 +28,7 @@ def get_engine() -> AtlasEngine:
     return _ENGINE
 
 
-@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
 def check_location_risk(
     lat: float | None = None,
     lon: float | None = None,
@@ -95,7 +97,7 @@ def get_critical_exposure(
     return out.model_dump(mode="json")
 
 
-@mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+@mcp.tool(annotations=LIVE_READ_ONLY_ANNOTATIONS)
 def get_active_alerts(
     muni_query: str,
     uf: str | None = None,
@@ -113,7 +115,7 @@ def get_dataset_status() -> dict[str, Any]:
 
 
 def main() -> None:
-    mcp.run(transport="stdio")
+    run_stdio_server(mcp)
 
 
 if __name__ == "__main__":

@@ -246,7 +246,7 @@ def test_uf_pack_packaging_verification_engine_and_cli(
     bad_zip = tmp_path / "evil.zip"
     with zipfile.ZipFile(bad_zip, "w") as zf:
         zf.writestr("../escape.txt", "bad")
-    with pytest.raises(ValueError, match="insegura"):
+    with pytest.raises(ValueError, match=r"(?i)path traversal|insegura"):
         install_uf_zip(bad_zip, install_root)
 
 
