@@ -510,13 +510,13 @@ assert.equal(elements["alerts-guide-modal"].getAttribute("open"), null);
 
 
 def test_eco_wbs_3_6_ecobr_kit_adoption(engine: AtlasEngine, tmp_path: Path) -> None:
-    import importlib.util
     import shutil
     import subprocess
     from importlib import resources
 
     from ecobr_kit.audit import WebAuditConfig, audit_web_dir
     from ecobr_kit.sync import sync_web_assets
+    from ecobr_kit.versions import VersionCheckConfig, check_project_versions
 
     static_dir = Path(str(resources.files("atlas_risco").joinpath("web").joinpath("static")))
     vendor_dir = static_dir / "vendor" / "ecobr"
@@ -542,13 +542,21 @@ def test_eco_wbs_3_6_ecobr_kit_adoption(engine: AtlasEngine, tmp_path: Path) -> 
     assert not errors, f"Auditoria ecobr-kit falhou para Atlas: {errors}"
 
     root_dir = Path(__file__).resolve().parents[1]
-    spec = importlib.util.spec_from_file_location(
-        "atlas_check_versions", root_dir / "scripts" / "check_versions.py"
+    version_cfg = VersionCheckConfig(
+        root=root_dir,
+        init_file_rel="src/atlas_risco/__init__.py",
+        mcp_server_rel=None,
+        server_json_rel="server.json",
+        expected_mcp_name="io.github.vstiago/atlas-risco-br",
+        glama_json_rel="glama.json",
+        expected_maintainer="vstiago",
+        readme_rel="README.md",
+        require_mcp_name_in_readme=True,
+        extra_regex_checks={
+            "src/atlas_risco/web/static/llms.txt": r"Pacote PyPI:\s*`atlas-risco-br`\s*\(`v([^`,]+)`",
+        },
     )
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    assert mod.main() == 0
+    assert check_project_versions(version_cfg) == []
 
     out_dir = tmp_path / "atlas_export_w3"
     export_static_site(engine, out_dir=out_dir, refresh_live=False)
