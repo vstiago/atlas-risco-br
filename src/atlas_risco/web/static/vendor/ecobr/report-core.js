@@ -22,6 +22,13 @@ import { createQrSvgElement } from "./qrcode.js";
  */
 
 /**
+ * @typedef {object} IcsAlarmInput
+ * @property {string} trigger
+ * @property {string} description
+ * @property {string} [action]
+ */
+
+/**
  * @typedef {object} IcsEventInput
  * @property {string} uid
  * @property {string} dateCompact
@@ -29,6 +36,11 @@ import { createQrSvgElement } from "./qrcode.js";
  * @property {string} summary
  * @property {string} [description]
  * @property {string} [dtStamp]
+ * @property {string} [rrule]
+ * @property {string | string[]} [categories]
+ * @property {string} [status]
+ * @property {IcsAlarmInput[]} [alarms]
+ * @property {string[]} [extraLines]
  */
 
 /**
@@ -442,55 +454,149 @@ export function mountReportToolbar(
   return bar;
 }
 
+const _icsUtf8Encoder = new TextEncoder();
+
 /**
+ * Remove quebras de linha para evitar injeção CRLF em propriedades ICS de linha única.
  * @param {unknown} raw
  * @returns {string}
  */
-export function escapeIcsText(raw) {
-  return String(raw ?? "")
-    .replace(/\\/g, "\\\\")
-    .replace(/\r?\n/g, "\\n")
-    .replace(/,/g, "\\,")
-    .replace(/;/g, "\\;");
+function sanitizeSingleLine(raw) {
+  return String(raw ?? "").replace(/[\r\n]+/g, "").trim();
 }
 
 /**
- * @param {{ prodId?: string, calName?: string, events?: IcsEventInput[], dtStamp?: string }} [options]
+ * Dobra uma linha RFC 5545 pelo limite em octetos UTF-8 sem partir code points.
+ * @param {unknown} line
+ * @param {number} [maxOctets]
+ * @returns {string}
+ */
+export function foldIcsLine(line, maxOctets = 75) {
+  const limitMax = Math.floor(Number(maxOctets));
+  if (!Number.isFinite(limitMax) || limitMax < 2) {
+    throw new RangeError("maxOctets deve ser um número >= 2.");
+  }
+  const text = String(line ?? "");
+  /** @type {string[]} */
+  const chunks = [];
+  let current = "";
+  let currentBytes = 0;
+  let limit = limitMax;
+  for (const ch of text) {
+    const chBytes = _icsUtf8Encoder.encode(ch).length;
+    if (current && currentBytes + chBytes > limit) {
+      chunks.push(current);
+      current = ch;
+      currentBytes = chBytes;
+      limit = limitMax - 1;
+    } else {
+      current += ch;
+      currentBytes += chBytes;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.join("\r\n ");
+}
+
+/**
+ * @param {unknown} raw
+ * @param {{ escapeNewlines?: boolean }} [options]
+ * @returns {string}
+ */
+export function escapeIcsText(raw, { escapeNewlines = true } = {}) {
+  const normalized = String(raw ?? "").replace(/\\/g, "\\\\");
+  const withNewlines = escapeNewlines
+    ? normalized.replace(/\r?\n|\r/g, "\\n")
+    : normalized.replace(/\r?\n|\r/g, " ");
+  return withNewlines.replace(/,/g, "\\,").replace(/;/g, "\\;");
+}
+
+/**
+ * @param {{ prodId?: string, calName?: string | null, includeMethod?: boolean, foldLines?: boolean, escapeNewlines?: boolean, events?: IcsEventInput[], dtStamp?: string }} [options]
  * @returns {string}
  */
 export function buildIcsCalendar({
   prodId = "-//Ecossistema Aberto BR//Agenda Offline//PT",
   calName = "Agenda Cívica",
+  includeMethod = true,
+  foldLines = false,
+  escapeNewlines = true,
   events = [],
   dtStamp = "20261215T000000Z",
 } = {}) {
+  /** @param {unknown} raw */
+  const esc = (raw) => escapeIcsText(raw, { escapeNewlines });
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    `PRODID:${escapeIcsText(prodId)}`,
+    `PRODID:${esc(prodId)}`,
     "CALSCALE:GREGORIAN",
-    "METHOD:PUBLISH",
-    `X-WR-CALNAME:${escapeIcsText(calName)}`,
   ];
+  if (includeMethod) {
+    lines.push("METHOD:PUBLISH");
+  }
+  if (calName !== null && calName !== "") {
+    lines.push(`X-WR-CALNAME:${esc(calName)}`);
+  }
 
   for (const ev of events) {
     if (!ev?.uid || !ev?.dateCompact || !ev?.summary) continue;
     lines.push("BEGIN:VEVENT");
-    lines.push(`UID:${escapeIcsText(ev.uid)}`);
-    lines.push(`DTSTAMP:${ev.dtStamp || dtStamp}`);
-    lines.push(`DTSTART;VALUE=DATE:${ev.dateCompact}`);
+    lines.push(`UID:${esc(ev.uid)}`);
+    lines.push(`DTSTAMP:${sanitizeSingleLine(ev.dtStamp || dtStamp)}`);
+    lines.push(`DTSTART;VALUE=DATE:${sanitizeSingleLine(ev.dateCompact)}`);
     if (ev.dateEndCompact) {
-      lines.push(`DTEND;VALUE=DATE:${ev.dateEndCompact}`);
+      lines.push(`DTEND;VALUE=DATE:${sanitizeSingleLine(ev.dateEndCompact)}`);
     }
-    lines.push(`SUMMARY:${escapeIcsText(ev.summary)}`);
+    if (ev.rrule) {
+      const cleanRrule = sanitizeSingleLine(ev.rrule);
+      if (cleanRrule) lines.push(`RRULE:${cleanRrule}`);
+    }
+    lines.push(`SUMMARY:${esc(ev.summary)}`);
     if (ev.description) {
-      lines.push(`DESCRIPTION:${escapeIcsText(ev.description)}`);
+      lines.push(`DESCRIPTION:${esc(ev.description)}`);
+    }
+    if (ev.categories !== undefined && ev.categories !== null) {
+      const rawItems = Array.isArray(ev.categories)
+        ? ev.categories
+        : String(ev.categories).split(",");
+      const formattedCategories = rawItems
+        .map((item) => String(item ?? "").trim())
+        .filter(Boolean)
+        .map((item) => esc(item));
+      if (formattedCategories.length > 0) {
+        lines.push(`CATEGORIES:${formattedCategories.join(",")}`);
+      }
+    }
+    if (ev.status) {
+      const cleanStatus = sanitizeSingleLine(ev.status);
+      if (cleanStatus) lines.push(`STATUS:${cleanStatus}`);
+    }
+    if (Array.isArray(ev.extraLines)) {
+      for (const extra of ev.extraLines) {
+        const cleanExtra = sanitizeSingleLine(extra);
+        if (cleanExtra) lines.push(cleanExtra);
+      }
+    }
+    if (Array.isArray(ev.alarms)) {
+      for (const alarm of ev.alarms) {
+        if (!alarm?.trigger || !alarm?.description) continue;
+        const cleanTrigger = sanitizeSingleLine(alarm.trigger);
+        if (!cleanTrigger) continue;
+        const cleanAction = sanitizeSingleLine(alarm.action || "DISPLAY") || "DISPLAY";
+        lines.push("BEGIN:VALARM");
+        lines.push(`TRIGGER:${cleanTrigger}`);
+        lines.push(`ACTION:${cleanAction}`);
+        lines.push(`DESCRIPTION:${esc(alarm.description)}`);
+        lines.push("END:VALARM");
+      }
     }
     lines.push("END:VEVENT");
   }
 
   lines.push("END:VCALENDAR");
-  return `${lines.join("\r\n")}\r\n`;
+  const outputLines = foldLines ? lines.map((line) => foldIcsLine(line)) : lines;
+  return `${outputLines.join("\r\n")}\r\n`;
 }
 
 /**
