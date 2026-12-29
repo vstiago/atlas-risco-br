@@ -75,7 +75,7 @@ def test_national_core_zip_install_and_auto_bootstrap(
     evil_zip = tmp_path / "evil_core.zip"
     with zipfile.ZipFile(evil_zip, "w") as zf:
         zf.writestr("../escape.parquet", b"bad")
-    with pytest.raises(ValueError, match="insegura"):
+    with pytest.raises(ValueError, match=r"(?i)path traversal|insegura"):
         install_national_core_zip(evil_zip, tmp_path / "evil_out")
 
     # 3. Auto-bootstrap runs once when online, writes zero bytes to stdout (MCP stdio safety), respects offline=True
@@ -124,7 +124,8 @@ def test_pypi_and_mcp_registry_manifests_aligned() -> None:
 
     pkg_version = pyproject["project"]["version"]
     assert pkg_version == atlas_risco.__version__ == "0.2.1"
-    assert len(pyproject["project"]["dependencies"]) == 4
+    assert len(pyproject["project"]["dependencies"]) == 5
+    assert "ecobr-core>=0.1.0,<0.2" in pyproject["project"]["dependencies"]
 
     scripts = pyproject["project"]["scripts"]
     assert set(scripts.keys()) >= {"risco", "atlas-risco-mcp", "atlas-risco-br"}

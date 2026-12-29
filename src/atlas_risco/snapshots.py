@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
@@ -11,16 +10,16 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from ecobr_core.snapshots import compute_file_sha256 as sha256_file
+from ecobr_core.snapshots import extract_zip_safe
+
 from atlas_risco.constants import ALL_UFS, DEFAULT_GITHUB_REPO
 from atlas_risco.http_client import download_file, fetch_json
 
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
+_MAX_PACK_FILES = 256
+_MAX_CORE_FILES = 64
+_MAX_EXTRACT_BYTES = 2 * 1024 * 1024 * 1024
+_MAX_COMPRESSION_RATIO = 100.0
 
 
 def verify_uf_pack(uf_dir: Path) -> dict[str, Any]:
@@ -140,15 +139,14 @@ def install_uf_zip(zip_path: Path, states_dir: Path) -> dict[str, Any]:
     states_dir.mkdir(parents=True, exist_ok=True)
     stage_dir = Path(tempfile.mkdtemp(prefix="atlas_risco_install_"))
     try:
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            for member in zf.infolist():
-                if member.is_dir():
-                    continue
-                target_name = Path(member.filename).name
-                if not target_name or ".." in Path(member.filename).parts:
-                    raise ValueError(f"Entrada zip insegura detectada: {member.filename}")
-                with zf.open(member, "r") as src, (stage_dir / target_name).open("wb") as dst:
-                    shutil.copyfileobj(src, dst)
+        extract_zip_safe(
+            zip_path,
+            stage_dir,
+            max_files=_MAX_PACK_FILES,
+            max_total_bytes=_MAX_EXTRACT_BYTES,
+            max_ratio=_MAX_COMPRESSION_RATIO,
+            flatten=True,
+        )
 
         ver = verify_uf_pack(stage_dir)
         if not ver["valid"]:
@@ -228,19 +226,23 @@ def install_national_core_zip(zip_path: Path, data_dir: Path) -> dict[str, Any]:
 
     stage_dir = Path(tempfile.mkdtemp(prefix="atlas_risco_core_"))
     try:
+        extracted_paths = extract_zip_safe(
+            zip_path,
+            stage_dir,
+            max_files=_MAX_CORE_FILES,
+            max_total_bytes=_MAX_EXTRACT_BYTES,
+            max_ratio=_MAX_COMPRESSION_RATIO,
+            allowed_suffixes=(".parquet", ".json"),
+            flatten=True,
+        )
+        # Filter strictly to .parquet + manifest.json (avoids ecobr-core==0.1.0
+        # elif bug when both allowed_filenames and allowed_suffixes are passed).
         extracted_names: list[str] = []
-        with zipfile.ZipFile(zip_path, "r") as zf:
-            for member in zf.infolist():
-                if member.is_dir():
-                    continue
-                target_name = Path(member.filename).name
-                if not target_name or ".." in Path(member.filename).parts:
-                    raise ValueError(f"Entrada zip insegura detectada: {member.filename}")
-                if not (target_name.endswith(".parquet") or target_name == "manifest.json"):
-                    continue
-                with zf.open(member, "r") as src, (stage_dir / target_name).open("wb") as dst:
-                    shutil.copyfileobj(src, dst)
-                extracted_names.append(target_name)
+        for path in extracted_paths:
+            if path.name.endswith(".parquet") or path.name == "manifest.json":
+                extracted_names.append(path.name)
+            else:
+                path.unlink(missing_ok=True)
 
         for req_name in ("municipalities_br.parquet", "s2id_history_br.parquet"):
             if not (stage_dir / req_name).is_file():
