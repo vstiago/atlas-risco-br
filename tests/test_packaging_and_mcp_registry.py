@@ -125,7 +125,7 @@ def test_pypi_and_mcp_registry_manifests_aligned() -> None:
     pkg_version = pyproject["project"]["version"]
     assert pkg_version == atlas_risco.__version__ == "0.2.1"
     assert len(pyproject["project"]["dependencies"]) == 5
-    assert "ecobr-core>=0.1.0,<0.2" in pyproject["project"]["dependencies"]
+    assert "ecobr-core>=0.1.1,<0.2" in pyproject["project"]["dependencies"]
 
     scripts = pyproject["project"]["scripts"]
     assert set(scripts.keys()) >= {"risco", "atlas-risco-mcp", "atlas-risco-br"}

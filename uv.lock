@@ -144,7 +144,7 @@ dev = [
 requires-dist = [
     { name = "click", specifier = ">=8.1.0" },
     { name = "duckdb", specifier = ">=2.0.1" },
-    { name = "ecobr-core", specifier = ">=0.1.0,<0.2" },
+    { name = "ecobr-core", specifier = ">=0.1.1,<0.2" },
     { name = "geocodebr", marker = "extra == 'geocode'", specifier = ">=0.2.0" },
     { name = "h3", marker = "extra == 'etl'", specifier = ">=4.0.0" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27.0" },
@@ -504,14 +504,14 @@ wheels = [
 
 [[package]]
 name = "ecobr-core"
-version = "0.1.0"
+version = "0.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a8/24/effe1e22027f5b8854c0ece3b1ec5f57c0a39143cec1e112ee11d566a9ee/ecobr_core-0.1.0.tar.gz", hash = "sha256:5b6b819ab9660d1587985209251ee3d21b73b3e2a28c16abc3450f0d13bc7982", size = 44763, upload-time = "2026-12-28T21:51:44.998Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c6/e9/27843f9a16c880e15b598c5c411ead07e90294750a6736c6bc4b55d6c0d9/ecobr_core-0.1.1.tar.gz", hash = "sha256:2215c2e810444386c55d58276c6ed0e032f9b1c8e93ab933f8642274fe9eea02", size = 47229, upload-time = "2026-12-29T05:11:33.096Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e4/51/2e460ab00aa47c520ee1f0558a5479f78de22def1c63d0962f2d0c9ab6d7/ecobr_core-0.1.0-py3-none-any.whl", hash = "sha256:0c9feb608d42f939423ca1320c6f95e02ae66695e53a57b1c9204346ac84e525", size = 38432, upload-time = "2026-12-28T21:51:44.014Z" },
+    { url = "https://files.pythonhosted.org/packages/ab/bf/c61e725f4e804e6573000118e2abe0ea56250bcae2588d80427b8d360d06/ecobr_core-0.1.1-py3-none-any.whl", hash = "sha256:ede001528d4565ef6db67b93d431028e4d9ecd4a56c347005e009e83ed8e86eb", size = 39218, upload-time = "2026-12-29T05:11:31.828Z" },
 ]
 
 [[package]]
