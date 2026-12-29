@@ -195,7 +195,8 @@ Infraestrutura cívica aberta, determinística e Zero-PII para o Brasil (CLI + S
 * **[`vstiago/direitos-br`](https://github.com/vstiago/direitos-br)** — Motor determinístico, zero-PII e servidor MCP (SDK v2) para direitos e benefícios sociais federais do Brasil.
 * **[`vstiago/mei-br`](https://github.com/vstiago/mei-br)** — Hub determinístico, offline e zero-PII para MEI e ME no Brasil (LC 123/2006, LC 238/2026 e CGSN 196/198) em PWA, CLI, API REST e MCP.
 * **[`vstiago/estudante-br`](https://github.com/vstiago/estudante-br)** — Plataforma 100% offline e zero-PII para estudantes (SISU, Cotas, FIES, ProUni, Técnico/CNCT, Básica/IDEB, Pós/Sucupira, Estágio e Meia-Entrada).
-* **[`vstiago/saude-br`](https://github.com/vstiago/saude-br)** — Hub offline e zero-PII (`v0.9.0`, 32 módulos em 5 categorias, 30 tools MCP, estritamente não médico) para acesso ao SUS, ANVISA/CMED, Farmácia Popular, receitas/controlados, TFD, OPM/SIGTAP, CONITEC/PCDT, importação PF, planos ANS (Rol TUSS/DUT e operadoras), PNI 2026 e direitos do paciente.
+* **[`vstiago/saude-br`](https://github.com/vstiago/saude-br)** — Hub offline e zero-PII (`v0.9.2`, 32 módulos em 5 categorias, 30 tools MCP, estritamente não médico) para acesso ao SUS, ANVISA/CMED, Farmácia Popular, receitas/controlados, TFD, OPM/SIGTAP, CONITEC/PCDT, importação PF, planos ANS (Rol TUSS/DUT e operadoras), PNI 2026 e direitos do paciente.
+* **[`vstiago/campo-br`](https://github.com/vstiago/campo-br)** — Hub offline e zero-PII (`v0.7.0`, 26 módulos PWA, 26 tools MCP) para o produtor rural: Raio-X, ZARC 2026/27, FUNRURAL, Reforma Tributária no campo, Plano Safra/PROAGRO, ITR/VTN, IRPF/LCDPR, Segurado Especial, Trabalho Rural e PNAE/PAA.
 * **[`vstiago/atlas-risco-br`](https://github.com/vstiago/atlas-risco-br)** — Motor determinístico, local-first e servidor MCP (SDK v2) para risco climático e de desastres no Brasil (`GeoParquet 1.1` / `DuckDB` + alertas CEMADEN/INMET).
 
 ## License & Data Attribution
