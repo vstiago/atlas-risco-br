@@ -25,6 +25,8 @@ jobs:
         run: uv run ecobr-kit check-versions --init-file src/atlas_risco/__init__.py --expected-mcp-name io.github.vstiago/atlas-risco-br --glama-json glama.json --expected-maintainer vstiago --readme README.md --require-mcp-name-in-readme --extra-regex 'src/atlas_risco/web/static/llms.txt=Pacote PyPI:\s*`atlas-risco-br`\s*\(`v([^`,]+)`'
       - name: Lint with ruff
         run: uv run ruff check src tests
+      - name: Check formatting with ruff
+        run: uv run ruff format --check src tests
       - name: Typecheck with mypy
         run: uv run mypy src tests
       - name: Check JS syntax with Node

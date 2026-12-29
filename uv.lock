@@ -144,7 +144,7 @@ dev = [
 requires-dist = [
     { name = "click", specifier = ">=8.1.0" },
     { name = "duckdb", specifier = ">=2.0.1" },
-    { name = "ecobr-core", specifier = ">=0.1.1,<0.2" },
+    { name = "ecobr-core", specifier = ">=0.1.2,<0.2" },
     { name = "geocodebr", marker = "extra == 'geocode'", specifier = ">=0.2.0" },
     { name = "h3", marker = "extra == 'etl'", specifier = ">=4.0.0" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27.0" },
@@ -161,7 +161,7 @@ requires-dist = [
 provides-extras = ["geocode", "etl", "dev"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "ecobr-kit", git = "https://github.com/vstiago/ecobr-kit.git?rev=v0.3.0" }]
+dev = [{ name = "ecobr-kit", git = "https://github.com/vstiago/ecobr-kit.git?rev=v0.3.1" }]
 
 [[package]]
 name = "attrs"
@@ -504,20 +504,20 @@ wheels = [
 
 [[package]]
 name = "ecobr-core"
-version = "0.1.1"
+version = "0.1.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c6/e9/27843f9a16c880e15b598c5c411ead07e90294750a6736c6bc4b55d6c0d9/ecobr_core-0.1.1.tar.gz", hash = "sha256:2215c2e810444386c55d58276c6ed0e032f9b1c8e93ab933f8642274fe9eea02", size = 47229, upload-time = "2026-12-29T05:11:33.096Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bd/5c/be430a45cc54caa0fb1c27390227eb483533dd4d5dd86d8a52e1a24a959e/ecobr_core-0.1.2.tar.gz", hash = "sha256:ce5fa64a11ab509c5c4b854a57d8abf48dc259753589ffd76eda22cdd64fdbc6", size = 50360, upload-time = "2026-12-29T10:32:25.767Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ab/bf/c61e725f4e804e6573000118e2abe0ea56250bcae2588d80427b8d360d06/ecobr_core-0.1.1-py3-none-any.whl", hash = "sha256:ede001528d4565ef6db67b93d431028e4d9ecd4a56c347005e009e83ed8e86eb", size = 39218, upload-time = "2026-12-29T05:11:31.828Z" },
+    { url = "https://files.pythonhosted.org/packages/91/ea/7ef54c3190405c65d1bfd98bb142a9d52457d1050aefdadd72773e9931d4/ecobr_core-0.1.2-py3-none-any.whl", hash = "sha256:8f9b6fd694fb098595391cad940a868684d821d43130319da6e8f4a8c79a5be1", size = 40496, upload-time = "2026-12-29T10:32:24.688Z" },
 ]
 
 [[package]]
 name = "ecobr-kit"
-version = "0.3.0"
-source = { git = "https://github.com/vstiago/ecobr-kit.git?rev=v0.3.0#9aee05efca7d5b5d2052328b4f085128e9f4fe0e" }
+version = "0.3.1"
+source = { git = "https://github.com/vstiago/ecobr-kit.git?rev=v0.3.1#f80be20cc907506154961c43b9d4edb6574bd8eb" }
 
 [[package]]
 name = "enderecobr"
@@ -1361,11 +1361,11 @@ wheels = [
 
 [[package]]
 name = "pygments"
-version = "2.21.0"
+version = "2.21.1"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/49/2e/ced460408999b33da6b31b0021b0f37d329e202d4169aeb164493778f25b/pygments-2.21.0.tar.gz", hash = "sha256:610ca751c9bc2492b38eb9a38a7fbc93edbbb2d7182edaf34e66ae493dee5c8c", size = 5005329, upload-time = "2026-08-17T08:02:48.824Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/79/ed/5d12f19e8ad5e6a2ba0e1e10cdb1de6ee77a266065dc893645412aeb82bc/pygments-2.21.1.tar.gz", hash = "sha256:53c6f74de0141a082ac434e208b3f467b4698804b75b40e5e1570f331b04243d", size = 5025033, upload-time = "2026-12-22T15:22:01.358Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl", hash = "sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9", size = 1250147, upload-time = "2026-08-17T08:02:44.912Z" },
+    { url = "https://files.pythonhosted.org/packages/1e/69/7571ad1e4f4bc84a53d917d18e4cf0b75c2c71b2ee5baeb44637a91c47f6/pygments-2.21.1-py3-none-any.whl", hash = "sha256:25abec17e464ad42ce80606a0f2f9d9097c59868e168ec41f28620c1d74f15e6", size = 1256096, upload-time = "2026-12-22T15:21:59.604Z" },
 ]
 
 [[package]]

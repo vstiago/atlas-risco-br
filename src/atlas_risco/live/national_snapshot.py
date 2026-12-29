@@ -51,8 +51,7 @@ def build_national_live_snapshot(
     cem_updated = (pluv_payload or {}).get("atualizado")
     cem_updated_dt = parse_cemaden_timestamp(cem_updated)
     cem_is_stale = bool(
-        cem_updated_dt is not None
-        and (now - cem_updated_dt).total_seconds() > STALE_THRESHOLD_SECONDS
+        cem_updated_dt is not None and (now - cem_updated_dt).total_seconds() > STALE_THRESHOLD_SECONDS
     )
     eff_pluv_state = "stale_warning" if (pluv_payload and cem_is_stale) else pluv_state
 

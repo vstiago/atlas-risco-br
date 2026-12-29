@@ -180,9 +180,7 @@ def test_tile_bbox_bounds() -> None:
         assert ymax - ymin <= 3.01
 
 
-def test_uf_pack_packaging_verification_engine_and_cli(
-    pilot_data_dir: Path, tmp_path: Path
-) -> None:
+def test_uf_pack_packaging_verification_engine_and_cli(pilot_data_dir: Path, tmp_path: Path) -> None:
     build_root = tmp_path / "build_states"
     _write_synthetic_se_pack(build_root / "SE")
 
@@ -225,14 +223,32 @@ def test_uf_pack_packaging_verification_engine_and_cli(
     runner = CliRunner()
     res_list = runner.invoke(
         cli_main,
-        ["--data-dir", str(pilot_data_dir), "--states-dir", str(install_root), "dados", "listar", "--json"],
+        [
+            "--data-dir",
+            str(pilot_data_dir),
+            "--states-dir",
+            str(install_root),
+            "dados",
+            "listar",
+            "--json",
+        ],
     )
     assert res_list.exit_code == 0
     assert '"uf": "SE"' in res_list.output
 
     res_ver = runner.invoke(
         cli_main,
-        ["--data-dir", str(pilot_data_dir), "--states-dir", str(install_root), "dados", "verificar", "--uf", "SE", "--json"],
+        [
+            "--data-dir",
+            str(pilot_data_dir),
+            "--states-dir",
+            str(install_root),
+            "dados",
+            "verificar",
+            "--uf",
+            "SE",
+            "--json",
+        ],
     )
     assert res_ver.exit_code == 0
     assert '"valid": true' in res_ver.output
@@ -270,7 +286,9 @@ def test_uf_pack_packaging_verification_engine_and_cli(
     )
     unsafe_ver = verify_uf_pack(unsafe_dir)
     assert unsafe_ver["valid"] is False
-    assert unsafe_ver["files"] == [{"filename": "../escape.parquet", "ok": False, "reason": "unsafe_path"}]
+    assert unsafe_ver["files"] == [
+        {"filename": "../escape.parquet", "ok": False, "reason": "unsafe_path"}
+    ]
 
 
 def test_zero_row_geoparquet_1_1_upgrade(tmp_path: Path) -> None:
@@ -309,9 +327,9 @@ def test_large_json_object_ingest(tmp_path: Path) -> None:
     from pathlib import Path as _P
 
     for src_name in ("build_uf.py", "build_pilot.py"):
-        src_text = (_P(__file__).resolve().parents[1] / "src" / "atlas_risco" / "etl" / src_name).read_text(
-            encoding="utf-8"
-        )
+        src_text = (
+            _P(__file__).resolve().parents[1] / "src" / "atlas_risco" / "etl" / src_name
+        ).read_text(encoding="utf-8")
         for line in src_text.splitlines():
             if "read_json_auto(" in line:
                 assert "maximum_object_size=" in line, f"{src_name} missing maximum_object_size: {line}"
@@ -321,7 +339,9 @@ def test_empty_point_filtered_before_hilbert() -> None:
     con = duckdb.connect(":memory:")
     con.execute("INSTALL spatial; LOAD spatial;")
     con.execute("CREATE TABLE facilities_stage (id VARCHAR, geom GEOMETRY)")
-    con.execute("INSERT INTO facilities_stage VALUES ('ok', ST_Point(-56.09, -15.60)), ('empty', ST_GeomFromText('POINT EMPTY'))")
+    con.execute(
+        "INSERT INTO facilities_stage VALUES ('ok', ST_Point(-56.09, -15.60)), ('empty', ST_GeomFromText('POINT EMPTY'))"
+    )
     con.execute(
         "DELETE FROM facilities_stage WHERE geom IS NULL OR ST_IsEmpty(geom) OR NOT isfinite(ST_X(geom)) OR NOT isfinite(ST_Y(geom))"
     )
@@ -334,3 +354,151 @@ def test_empty_point_filtered_before_hilbert() -> None:
     assert rows == [("ok",)]
 
 
+def test_snapshots_hardening_issue_32(tmp_path: Path) -> None:
+    import hashlib
+
+    from atlas_risco.snapshots import install_national_core_zip
+
+    def _sha(data: bytes) -> str:
+        return hashlib.sha256(data).hexdigest()
+
+    # 1. Non-ASCII sha256 in tampered manifest.json returns valid=False (never raises TypeError)
+    pack_non_ascii = tmp_path / "pack_non_ascii"
+    pack_non_ascii.mkdir()
+    sample_data = b"parquet-bytes"
+    (pack_non_ascii / "a.parquet").write_bytes(sample_data)
+    (pack_non_ascii / "manifest.json").write_text(
+        json.dumps({"uf": "SE", "files": {"a.parquet": {"sha256": "é" * 64}}}),
+        encoding="utf-8",
+    )
+    ver_na = verify_uf_pack(pack_non_ascii)
+    assert ver_na["valid"] is False
+    assert ver_na["files"][0]["reason"] == "sha256_mismatch"
+
+    # 2. Symlink to sibling file inside uf_dir is rejected
+    pack_sym = tmp_path / "pack_sym"
+    pack_sym.mkdir()
+    real_pq = pack_sym / "real.parquet"
+    real_pq.write_bytes(sample_data)
+    (pack_sym / "alias.parquet").symlink_to(real_pq)
+    (pack_sym / "manifest.json").write_text(
+        json.dumps({"uf": "SE", "files": {"alias.parquet": {"sha256": _sha(sample_data)}}}),
+        encoding="utf-8",
+    )
+    ver_sym = verify_uf_pack(pack_sym)
+    assert ver_sym["valid"] is False
+    assert ver_sym["files"][0]["reason"] == "symlink_not_allowed"
+
+    # 3. Symlink manifest.json is rejected
+    pack_sym_man = tmp_path / "pack_sym_man"
+    pack_sym_man.mkdir()
+    (pack_sym_man / "manifest.json").symlink_to(pack_non_ascii / "manifest.json")
+    ver_sym_man = verify_uf_pack(pack_sym_man)
+    assert ver_sym_man["valid"] is False
+    assert "symlink" in ver_sym_man["error"]
+
+    # 4. Non-dict meta entry in manifest["files"] is rejected safely
+    pack_bad_meta = tmp_path / "pack_bad_meta"
+    pack_bad_meta.mkdir()
+    (pack_bad_meta / "a.parquet").write_bytes(sample_data)
+    (pack_bad_meta / "manifest.json").write_text(
+        json.dumps({"uf": "SE", "files": {"a.parquet": "not-a-dict"}}),
+        encoding="utf-8",
+    )
+    ver_bad_meta = verify_uf_pack(pack_bad_meta)
+    assert ver_bad_meta["valid"] is False
+    assert ver_bad_meta["files"][0]["reason"] == "invalid_meta"
+
+    # 5. install_national_core_zip: missing manifest.json rejected
+    muni_bytes = b"muni-ok"
+    s2id_bytes = b"s2id-ok"
+    no_man_zip = tmp_path / "no_man.zip"
+    with zipfile.ZipFile(no_man_zip, "w") as zf:
+        zf.writestr("municipalities_br.parquet", muni_bytes)
+        zf.writestr("s2id_history_br.parquet", s2id_bytes)
+    with pytest.raises(ValueError, match="manifest.json obrigatório"):
+        install_national_core_zip(no_man_zip, tmp_path / "out_no_man")
+
+    # 6. install_national_core_zip: missing sha256 entry for extracted file rejected
+    no_sha_zip = tmp_path / "no_sha.zip"
+    with zipfile.ZipFile(no_sha_zip, "w") as zf:
+        zf.writestr("municipalities_br.parquet", muni_bytes)
+        zf.writestr("s2id_history_br.parquet", s2id_bytes)
+        zf.writestr(
+            "manifest.json",
+            json.dumps(
+                {
+                    "snapshot_tag": "data-v1",
+                    "files": {"municipalities_br.parquet": {"sha256": _sha(muni_bytes)}},
+                }
+            ),
+        )
+    with pytest.raises(ValueError, match="SHA-256 obrigatórios"):
+        install_national_core_zip(no_sha_zip, tmp_path / "out_no_sha")
+
+    # 7. install_national_core_zip: tampered file raises ValueError WITHOUT leaking either hash
+    expected_muni_sha = _sha(b"different-content")
+    actual_muni_sha = _sha(muni_bytes)
+    tampered_zip = tmp_path / "tampered.zip"
+    with zipfile.ZipFile(tampered_zip, "w") as zf:
+        zf.writestr("municipalities_br.parquet", muni_bytes)
+        zf.writestr("s2id_history_br.parquet", s2id_bytes)
+        zf.writestr(
+            "manifest.json",
+            json.dumps(
+                {
+                    "snapshot_tag": "data-v1",
+                    "files": {
+                        "municipalities_br.parquet": {"sha256": expected_muni_sha},
+                        "s2id_history_br.parquet": {"sha256": _sha(s2id_bytes)},
+                    },
+                }
+            ),
+        )
+    with pytest.raises(ValueError, match="Falha na verificação SHA-256") as exc_info:
+        install_national_core_zip(tampered_zip, tmp_path / "out_tampered")
+    err_msg = str(exc_info.value)
+    assert expected_muni_sha not in err_msg
+    assert actual_muni_sha not in err_msg
+
+    # 8. install_national_core_zip: non-ASCII sha256 fails cleanly with ValueError (no TypeError)
+    non_ascii_core_zip = tmp_path / "non_ascii_core.zip"
+    with zipfile.ZipFile(non_ascii_core_zip, "w") as zf:
+        zf.writestr("municipalities_br.parquet", muni_bytes)
+        zf.writestr("s2id_history_br.parquet", s2id_bytes)
+        zf.writestr(
+            "manifest.json",
+            json.dumps(
+                {
+                    "snapshot_tag": "data-v1",
+                    "files": {
+                        "municipalities_br.parquet": {"sha256": "á" * 64},
+                        "s2id_history_br.parquet": {"sha256": _sha(s2id_bytes)},
+                    },
+                }
+            ),
+        )
+    with pytest.raises(ValueError, match="Falha na verificação SHA-256"):
+        install_national_core_zip(non_ascii_core_zip, tmp_path / "out_non_ascii_core")
+
+    # 9. Case-mismatched / case-colliding zip entries rejected in both installers
+    upper_man_zip = tmp_path / "upper_man.zip"
+    with zipfile.ZipFile(upper_man_zip, "w") as zf:
+        zf.writestr("MANIFEST.JSON", "{}")
+    with pytest.raises(ValueError, match="minúsculo"):
+        install_uf_zip(upper_man_zip, tmp_path / "out_upper_uf")
+    with pytest.raises(ValueError, match="minúsculo"):
+        install_national_core_zip(upper_man_zip, tmp_path / "out_upper_core")
+
+    upper_pq_zip = tmp_path / "upper_pq.zip"
+    with zipfile.ZipFile(upper_pq_zip, "w") as zf:
+        zf.writestr("DATA.PARQUET", b"x")
+    with pytest.raises(ValueError, match="minúsculo"):
+        install_uf_zip(upper_pq_zip, tmp_path / "out_upper_pq")
+
+    collide_zip = tmp_path / "collide.zip"
+    with zipfile.ZipFile(collide_zip, "w") as zf:
+        zf.writestr("a.parquet", b"1")
+        zf.writestr("A.parquet", b"2")
+    with pytest.raises(ValueError, match="Colisão"):
+        install_uf_zip(collide_zip, tmp_path / "out_collide")

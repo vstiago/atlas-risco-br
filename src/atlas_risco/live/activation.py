@@ -44,9 +44,7 @@ _PLUVIAL_INMET_TERMS = (
     "granizo",
 )
 
-_NEGATED_RAIN_RE = re.compile(
-    r"\b(?:sem\s+previsao\s+de\s+chuva|sem\s+chuva|ausencia\s+de\s+chuva)\b"
-)
+_NEGATED_RAIN_RE = re.compile(r"\b(?:sem\s+previsao\s+de\s+chuva|sem\s+chuva|ausencia\s+de\s+chuva)\b")
 
 
 def _normalize_text(text: str) -> str:
@@ -124,8 +122,10 @@ def classify_polygon_activation(
     if not thresholds:
         return "baseline_structural", None
 
-    mm_24 = simulated_rain_24h_mm if simulated_rain_24h_mm is not None else (
-        rain.effective_24h_mm if rain else 0.0
+    mm_24 = (
+        simulated_rain_24h_mm
+        if simulated_rain_24h_mm is not None
+        else (rain.effective_24h_mm if rain else 0.0)
     )
     mm_72 = (
         max(mm_24, rain.effective_72h_mm if rain else 0.0)

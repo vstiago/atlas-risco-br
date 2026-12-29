@@ -11,9 +11,7 @@ class SafetyNotice(BaseModel):
     """Non-removable life-safety notice attached to every response."""
 
     disclaimer_pt: str = Field(default=SAFETY_DISCLAIMER_PT)
-    emergency_contacts: dict[str, str] = Field(
-        default_factory=lambda: dict(EMERGENCY_CONTACTS)
-    )
+    emergency_contacts: dict[str, str] = Field(default_factory=lambda: dict(EMERGENCY_CONTACTS))
 
 
 def default_safety_notice() -> SafetyNotice:

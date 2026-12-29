@@ -17,9 +17,7 @@ from atlas_risco.engine import AtlasEngine
 from atlas_risco.snapshots import install_national_core_zip
 
 
-def test_web_bootstrap_reads_uf_count_from_web_manifest(
-    pilot_data_dir: Path, tmp_path: Path
-) -> None:
+def test_web_bootstrap_reads_uf_count_from_web_manifest(pilot_data_dir: Path, tmp_path: Path) -> None:
     empty_states = tmp_path / "empty_states"
     empty_states.mkdir()
     web_dir = tmp_path / "web_national"
@@ -125,7 +123,7 @@ def test_pypi_and_mcp_registry_manifests_aligned() -> None:
     pkg_version = pyproject["project"]["version"]
     assert pkg_version == atlas_risco.__version__ == "0.2.1"
     assert len(pyproject["project"]["dependencies"]) == 5
-    assert "ecobr-core>=0.1.1,<0.2" in pyproject["project"]["dependencies"]
+    assert "ecobr-core>=0.1.2,<0.2" in pyproject["project"]["dependencies"]
 
     scripts = pyproject["project"]["scripts"]
     assert set(scripts.keys()) >= {"risco", "atlas-risco-mcp", "atlas-risco-br"}

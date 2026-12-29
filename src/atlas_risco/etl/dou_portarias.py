@@ -329,7 +329,10 @@ def _extract_structured_lines(
                 cm, nm, uf_u = muni_lookup[(uf, m_norm)]
                 snippet = text[max(0, m_hit.start() - 120) : min(len(text), m_hit.end() + 200)]
                 cob, tip, grp = normalize_cobrade_and_tipologia(snippet)
-                p_num = re.sub(r"\D", "", portaria_label or "") or hashlib.md5(source_url.encode()).hexdigest()[:8]
+                p_num = (
+                    re.sub(r"\D", "", portaria_label or "")
+                    or hashlib.md5(source_url.encode()).hexdigest()[:8]
+                )
                 out.append(
                     _make_record(
                         code_muni=cm,
@@ -456,9 +459,7 @@ def parse_midr_bulletin_html(
         meta_dt.group(1)
         if meta_dt
         else (
-            _parse_pt_date_to_iso(pub_m.group(1))
-            if pub_m
-            else _parse_pt_date_to_iso(html_text[:45000])
+            _parse_pt_date_to_iso(pub_m.group(1)) if pub_m else _parse_pt_date_to_iso(html_text[:45000])
         )
     )
 
@@ -475,11 +476,7 @@ def parse_midr_bulletin_html(
         for p in re.findall(r"Portaria\s+n[\s\u00ba\u00b0\u2070o\.]*(\d[\d\.]*)", full_body, re.I)
         if p.replace(".", "").strip()
     ]
-    portaria_label = (
-        f"Portaria nº {', '.join(portaria_nums[:3])}"
-        if portaria_nums
-        else None
-    )
+    portaria_label = f"Portaria nº {', '.join(portaria_nums[:3])}" if portaria_nums else None
 
     article_ufs = _detect_ufs_in_clause(_strip_accents_preserve_case(full_body))
     article_cob, article_tip, article_grp = normalize_cobrade_and_tipologia(full_body)
@@ -578,9 +575,7 @@ def harvest_current_year_dou_portarias(
     def _fetch_list_page(pg: int) -> list[str]:
         list_url = f"{MIDR_NOTICIAS_URL}?b_start:int={pg * 30}"
         try:
-            list_html = fetch_bytes(list_url, timeout=20.0, retries=2).decode(
-                "utf-8", errors="replace"
-            )
+            list_html = fetch_bytes(list_url, timeout=20.0, retries=2).decode("utf-8", errors="replace")
         except Exception as exc:
             print(f"   Warning: MIDR news page {pg} skipped ({exc})")
             return []
@@ -637,9 +632,7 @@ def harvest_current_year_dou_portarias(
                     pb = fetch_bytes(pdf_url, timeout=15.0, retries=2)
                     p_cache.write_bytes(pb)
                 pdf_records.extend(
-                    parse_signed_portaria_pdf(
-                        pb, pdf_url, muni_lookup, fallback_date=parsed["pub_date"]
-                    )
+                    parse_signed_portaria_pdf(pb, pdf_url, muni_lookup, fallback_date=parsed["pub_date"])
                 )
             except Exception:
                 continue
@@ -655,9 +648,11 @@ def harvest_current_year_dou_portarias(
                     break
 
         covered_munis = {r["code_muni"] for r in pdf_records + dou_records}
-        combined = pdf_records + dou_records + [
-            r for r in parsed["records"] if r["code_muni"] not in covered_munis
-        ]
+        combined = (
+            pdf_records
+            + dou_records
+            + [r for r in parsed["records"] if r["code_muni"] not in covered_munis]
+        )
         return [r for r in combined if int(r["year"]) == int(yr)]
 
     dedup: dict[tuple[int, int, str, str], dict[str, Any]] = {}
@@ -763,9 +758,7 @@ def merge_dou_into_s2id_parquet(
             ],
         )
 
-    tmp_fd, tmp_name = tempfile.mkstemp(
-        dir=str(s2id_pq.parent), prefix=".s2id_dou_", suffix=".parquet"
-    )
+    tmp_fd, tmp_name = tempfile.mkstemp(dir=str(s2id_pq.parent), prefix=".s2id_dou_", suffix=".parquet")
     os.close(tmp_fd)
     tmp_path = Path(tmp_name)
     tmp_path.unlink(missing_ok=True)
@@ -783,7 +776,9 @@ def merge_dou_into_s2id_parquet(
         if tmp_path.exists():
             tmp_path.unlink(missing_ok=True)
 
-    total_rows = int((con.execute(f"SELECT COUNT(*) FROM read_parquet('{s2id_pq}')").fetchone() or (0,))[0])
+    total_rows = int(
+        (con.execute(f"SELECT COUNT(*) FROM read_parquet('{s2id_pq}')").fetchone() or (0,))[0]
+    )
     dou_rows = int(
         (
             con.execute(
@@ -804,9 +799,7 @@ def merge_dou_into_s2id_parquet(
             "row_count": total_rows,
             "sha256": sha,
         }
-        manifest_path.write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
     return {
         "s2id_parquet": str(s2id_pq),

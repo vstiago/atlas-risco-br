@@ -268,9 +268,7 @@ def _install_tippecanoe_fallback_if_missing(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(build_pmtiles, "_run_tippecanoe", _fake_run)
 
 
-def test_build_national_web_pack_and_cli(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_build_national_web_pack_and_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from atlas_risco.cli import main
     from atlas_risco.etl.build_pmtiles import WEB_PARQUET_FILES, build_national_web_pack
 
@@ -424,9 +422,7 @@ def test_pmtiles_range_cors_and_municipality_search_and_export(
 
     # 4. Static exporter copies PMTiles + 6 Parquets + rewrites bootstrap
     site_out = tmp_path / "site_out"
-    exp = export_static_site(
-        engine, out_dir=site_out, refresh_live=False, web_pack_dir=web_pack
-    )
+    exp = export_static_site(engine, out_dir=site_out, refresh_live=False, web_pack_dir=web_pack)
     assert len(exp["cities_exported"]) == 6
     assert "atlas_risco_br.pmtiles" in exp["copied_pack_files"]
     assert (site_out / "data" / "atlas_risco_br.pmtiles").is_file()
@@ -530,9 +526,7 @@ def test_duckdb_wasm_scalar_sql_contract_and_js_export(
     assert "/static/duckdb_client.js" not in index_html
 
 
-def test_national_live_snapshot_api_and_export(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_national_live_snapshot_api_and_export(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from starlette.testclient import TestClient
 
     from atlas_risco.engine import AtlasEngine
@@ -606,7 +600,15 @@ def test_national_live_snapshot_api_and_export(
                     "poligono": json.dumps(
                         {
                             "type": "Polygon",
-                            "coordinates": [[[-49.2, -27.1], [-48.9, -27.1], [-48.9, -26.8], [-49.2, -26.8], [-49.2, -27.1]]],
+                            "coordinates": [
+                                [
+                                    [-49.2, -27.1],
+                                    [-48.9, -27.1],
+                                    [-48.9, -26.8],
+                                    [-49.2, -26.8],
+                                    [-49.2, -27.1],
+                                ]
+                            ],
                         }
                     ),
                 }
@@ -642,6 +644,3 @@ def test_national_live_snapshot_api_and_export(
     assert (site_out / "data" / "live_national.json").is_file()
     boot = json.loads((site_out / "data" / "bootstrap.json").read_text(encoding="utf-8"))
     assert boot["has_live_national"] is True
-
-
-

@@ -128,7 +128,9 @@ class AtlasEngine:
             mtime = muni_pq.stat().st_mtime_ns
         except OSError:
             mtime = 0
-        installed_ufs = sorted(str(p["uf"]).upper() for p in list_installed_uf_packs(self._state_roots()))
+        installed_ufs = sorted(
+            str(p["uf"]).upper() for p in list_installed_uf_packs(self._state_roots())
+        )
         pack_dir = self._web_pack_dir()
         idx_pq = (pack_dir / "muni_index_br.parquet") if pack_dir is not None else None
         idx_mtime = idx_pq.stat().st_mtime_ns if (idx_pq is not None and idx_pq.is_file()) else 0
@@ -182,7 +184,13 @@ class AtlasEngine:
 
         if raw_q.isdigit():
             matches = [
-                (0 if rec["code_str"] == raw_q else 1, not rec["has_uf_pack"], -rec["_pop"], rec["name_norm"], rec)
+                (
+                    0 if rec["code_str"] == raw_q else 1,
+                    not rec["has_uf_pack"],
+                    -rec["_pop"],
+                    rec["name_norm"],
+                    rec,
+                )
                 for rec in records
                 if rec["code_str"].startswith(raw_q)
             ]
@@ -261,10 +269,7 @@ class AtlasEngine:
         y2050_pess: float | None,
         y2050_pess_class: str | None,
     ) -> HazardClimateProjection | None:
-        if all(
-            v is None
-            for v in (present_score, y2030_opt, y2030_pess, y2050_opt, y2050_pess)
-        ):
+        if all(v is None for v in (present_score, y2030_opt, y2030_pess, y2050_opt, y2050_pess)):
             return None
 
         def _f(v: float | None) -> float | None:
@@ -339,9 +344,7 @@ class AtlasEngine:
             return None
 
         landslide = self._build_hazard_projection(60001, "Deslizamento de terra", *row[0:8])
-        flood = self._build_hazard_projection(
-            60041, "Inundações, enxurradas e alagamentos", *row[8:16]
-        )
+        flood = self._build_hazard_projection(60041, "Inundações, enxurradas e alagamentos", *row[8:16])
         drought = self._build_hazard_projection(2, "Estresse hídrico / seca", *row[16:24])
         if landslide is None and flood is None and drought is None:
             return None
@@ -375,7 +378,9 @@ class AtlasEngine:
         uf_norm = uf.strip().upper()
         for root in self._state_roots():
             cand = root / uf_norm
-            if (cand / f"hazard_polygons_{uf_norm}.parquet").exists() and (cand / "manifest.json").exists():
+            if (cand / f"hazard_polygons_{uf_norm}.parquet").exists() and (
+                cand / "manifest.json"
+            ).exists():
                 return cand
         return None
 
@@ -610,9 +615,7 @@ class AtlasEngine:
         if resolved and resolved.uncertainty_warning:
             parts.append(resolved.uncertainty_warning)
         if not parts:
-            src_label = (
-                f"estadual ({muni['uf']})" if muni.get("has_uf_pack") else "piloto"
-            )
+            src_label = f"estadual ({muni['uf']})" if muni.get("has_uf_pack") else "piloto"
             parts.append(
                 f"Base vetorial {src_label} carregada para {muni['name_muni']}/{muni['uf']}. "
                 "Áreas não mapeadas ainda podem apresentar risco local não inventariado."
@@ -1369,10 +1372,7 @@ class AtlasEngine:
         has_live_national: bool = False,
     ) -> dict[str, Any]:
         codes = list(city_codes) if city_codes else list(PILOT_MUNICIPALITIES.keys())
-        profiles = [
-            self.get_municipality_risk_profile(cm).model_dump(mode="json")
-            for cm in codes
-        ]
+        profiles = [self.get_municipality_risk_profile(cm).model_dump(mode="json") for cm in codes]
         pack_dir = self._web_pack_dir(web_pack_dir)
         has_pmtiles = pack_dir is not None and (pack_dir / "atlas_risco_br.pmtiles").is_file()
         parquet_names = (
@@ -1383,9 +1383,7 @@ class AtlasEngine:
             "facilities_exposed_br.parquet",
             "hazards_mapped_br.parquet",
         )
-        has_duckdb_wasm = pack_dir is not None and all(
-            (pack_dir / fn).is_file() for fn in parquet_names
-        )
+        has_duckdb_wasm = pack_dir is not None and all((pack_dir / fn).is_file() for fn in parquet_names)
         total_munis = 0
         muni_pq = self._muni_pq()
         if muni_pq.exists():

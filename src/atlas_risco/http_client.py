@@ -117,7 +117,10 @@ def download_file(
         tmp_path = dest.with_suffix(dest.suffix + ".part")
         try:
             req = urllib.request.Request(url, headers={"User-Agent": DEFAULT_BROWSER_UA})
-            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp, tmp_path.open("wb") as out:
+            with (
+                urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp,
+                tmp_path.open("wb") as out,
+            ):
                 while chunk := resp.read(1024 * 256):
                     out.write(chunk)
             tmp_path.replace(dest)

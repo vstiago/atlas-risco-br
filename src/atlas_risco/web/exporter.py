@@ -204,9 +204,7 @@ def export_static_site(
         static_export=True,
         has_live_national=True,
     )
-    (data_out / "bootstrap.json").write_text(
-        json.dumps(bootstrap, ensure_ascii=False), encoding="utf-8"
-    )
+    (data_out / "bootstrap.json").write_text(json.dumps(bootstrap, ensure_ascii=False), encoding="utf-8")
 
     exported_cities: list[int] = []
     for cm in codes:

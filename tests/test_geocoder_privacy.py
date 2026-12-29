@@ -47,7 +47,9 @@ def test_zero_outbound_network_when_offline(
 
     monkeypatch.setattr(urllib.request, "urlopen", fail_if_called)
     monkeypatch.setenv("ATLAS_RISCO_OFFLINE", "1")
-    out = engine.check_location_risk(lat=-22.505123, lon=-43.178654, include_live_alerts=True, offline=True)
+    out = engine.check_location_risk(
+        lat=-22.505123, lon=-43.178654, include_live_alerts=True, offline=True
+    )
     assert out.resolved_location.code_muni == 3303906
 
 
@@ -77,7 +79,9 @@ def test_lgpd_zero_pii_outbound_urls_when_live_enabled(
         if "inmet" in url:
             return _FakeResp(json.dumps({"hoje": [], "futuro": []}).encode())
         if "wsAlertas2" in url:
-            return _FakeResp(json.dumps({"atualizado": "06-12-2026 14:00:00 UTC", "alertas": []}).encode())
+            return _FakeResp(
+                json.dumps({"atualizado": "06-12-2026 14:00:00 UTC", "alertas": []}).encode()
+            )
         if "311_24" in url:
             return _FakeResp(b'estacoes([{"atualizado":"2026-12-06 14:00:00 UTC","estacao":[]}])')
         if "open-meteo" in url:

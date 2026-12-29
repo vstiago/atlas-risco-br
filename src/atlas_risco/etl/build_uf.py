@@ -215,7 +215,9 @@ def build_uf(
                                         "risk_tier": tier,
                                         "sector_locality": f"{label} ({attrs.get('grau_inten') or 'Crítica'})",
                                         "recommended_interventions": str(desc)[:400],
-                                        "geom_json": json.dumps({"type": "Polygon", "coordinates": rings}),
+                                        "geom_json": json.dumps(
+                                            {"type": "Polygon", "coordinates": rings}
+                                        ),
                                     },
                                     ensure_ascii=False,
                                 )
@@ -239,9 +241,7 @@ def build_uf(
                 ana_reaches[int(oid)] = feat
 
         for pb in tile_bbox(pad_bbox, max_span_deg=3.0):
-            for feat in _fetch_arcgis_geojson(
-                ANM_BREACH_LAYER, bbox=pb, include_anm_sectigo=True
-            ):
+            for feat in _fetch_arcgis_geojson(ANM_BREACH_LAYER, bbox=pb, include_anm_sectigo=True):
                 oid = feat.get("properties", {}).get("OBJECTID") or hash(json.dumps(feat))
                 anm_breach_meta[int(oid)] = feat
             for feat in _fetch_arcgis_geojson(ANA_SNISB_LAYER, bbox=pb):
@@ -250,16 +250,12 @@ def build_uf(
                     or feat.get("properties", {}).get("BAR_CD")
                 )
                 snisb_dams[cd] = feat
-            for feat in _fetch_arcgis_geojson(
-                ANM_DAMS_LAYER, bbox=pb, include_anm_sectigo=True
-            ):
+            for feat in _fetch_arcgis_geojson(ANM_DAMS_LAYER, bbox=pb, include_anm_sectigo=True):
                 oid = feat.get("properties", {}).get("OBJECTID")
                 if oid is not None:
                     anm_dams[int(oid)] = feat
 
-        anm_breach_kmz_feats = _fetch_anm_breach_kmz_features(
-            tight_tiles, cache_dir, cache_key=uf_norm
-        )
+        anm_breach_kmz_feats = _fetch_anm_breach_kmz_features(tight_tiles, cache_dir, cache_key=uf_norm)
         print(
             f"   {uf_norm} ANA reaches={len(ana_reaches)}, ANM breach KMZ={len(anm_breach_kmz_feats)}, "
             f"SNISB dams={len(snisb_dams)}, ANM dams={len(anm_dams)}"
@@ -563,7 +559,9 @@ def build_uf(
                 """
             )
 
-        con.execute("DELETE FROM hazards_stage WHERE geom IS NULL OR ST_IsEmpty(geom) OR ST_Area(geom) = 0")
+        con.execute(
+            "DELETE FROM hazards_stage WHERE geom IS NULL OR ST_IsEmpty(geom) OR ST_Area(geom) = 0"
+        )
 
         print(f"[{uf_norm} 5/6] Downloading Censo 2022 {uf_norm} GeoPackage & computing exposure...")
         gpkg_url = f"{IBGE_CENSO2022_GPKG_BASE}/{uf_norm}/{uf_norm}_setores_CD2022.gpkg"
@@ -1259,9 +1257,7 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.national_core:
-        manifest = build_national_core(
-            args.out_dir, args.cache_dir, snapshot_tag=args.snapshot_tag
-        )
+        manifest = build_national_core(args.out_dir, args.cache_dir, snapshot_tag=args.snapshot_tag)
         if args.package_zip:
             import zipfile
 

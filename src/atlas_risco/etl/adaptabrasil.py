@@ -15,9 +15,7 @@ import duckdb
 from atlas_risco.etl.build_pilot import _sha256_file, _upgrade_to_geoparquet_1_1
 from atlas_risco.http_client import fetch_json
 
-ADAPTABRASIL_API_BASE = (
-    "https://sistema.adaptabrasil.mcti.gov.br/api/mapa-dados/BR/municipio"
-)
+ADAPTABRASIL_API_BASE = "https://sistema.adaptabrasil.mcti.gov.br/api/mapa-dados/BR/municipio"
 
 
 @dataclass(frozen=True)
@@ -86,9 +84,7 @@ def _fetch_single_spec(
     if cache_file.exists() and cache_file.stat().st_size > 10 and not overwrite:
         return spec, json.loads(cache_file.read_text(encoding="utf-8"))
 
-    url = (
-        f"{ADAPTABRASIL_API_BASE}/{spec.indicator_id}/{spec.year}/{spec.scenario}/adaptabrasil"
-    )
+    url = f"{ADAPTABRASIL_API_BASE}/{spec.indicator_id}/{spec.year}/{spec.scenario}/adaptabrasil"
     rows = fetch_json(url, timeout=45.0, retries=4)
     if not isinstance(rows, list):
         raise RuntimeError(f"Unexpected AdaptaBrasil response at {url}: {type(rows)}")
@@ -151,7 +147,9 @@ def enrich_municipalities_with_adaptabrasil(
     con = duckdb.connect(":memory:")
     _ensure_spatial(con)
 
-    col_defs = [r[0] for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet('{muni_pq}')").fetchall()]
+    col_defs = [
+        r[0] for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet('{muni_pq}')").fetchall()
+    ]
     base_cols = [c for c in col_defs if not str(c).startswith("adapta_")]
     if "geom" not in base_cols:
         raise RuntimeError(f"{muni_pq} não contém coluna geométrica 'geom'")
@@ -165,15 +163,12 @@ def enrich_municipalities_with_adaptabrasil(
     adapta_col_names = [cname for cname, _ in ADAPTA_COLUMN_TYPES]
     placeholders = ", ".join(["?"] * (1 + len(adapta_col_names)))
     rows_to_insert = [
-        tuple([int(cm), *[vals.get(c) for c in adapta_col_names]])
-        for cm, vals in sorted(table.items())
+        tuple([int(cm), *[vals.get(c) for c in adapta_col_names]]) for cm, vals in sorted(table.items())
     ]
     if rows_to_insert:
         con.executemany(f"INSERT INTO adapta_tbl VALUES ({placeholders})", rows_to_insert)
 
-    select_parts = [f"m.{c}" for c in non_geom_base] + [
-        f"a.{c}" for c in adapta_col_names
-    ] + ["m.geom"]
+    select_parts = [f"m.{c}" for c in non_geom_base] + [f"a.{c}" for c in adapta_col_names] + ["m.geom"]
     select_sql = ",\n                    ".join(select_parts)
 
     tmp_fd, tmp_name = tempfile.mkstemp(
@@ -223,9 +218,7 @@ def enrich_municipalities_with_adaptabrasil(
             "row_count": rc,
             "sha256": sha,
         }
-        manifest_path.write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
     return {
         "muni_parquet": str(muni_pq),

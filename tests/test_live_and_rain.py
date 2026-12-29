@@ -68,9 +68,7 @@ def test_cemaden_jsonp_parsing_and_staleness_guard(monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("ATLAS_RISCO_CACHE_DIR", str(pytest.MonkeyPatch))
 
 
-def test_cemaden_fresh_timestamp_not_stale(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
-) -> None:
+def test_cemaden_fresh_timestamp_not_stale(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
     cache_d = tmp_path / "fresh_cache"
     cache_d.mkdir()
     monkeypatch.setenv("ATLAS_RISCO_CACHE_DIR", str(cache_d))
@@ -122,10 +120,14 @@ def test_dynamic_activation_states_and_non_pluvial_guard() -> None:
     assert st_flood == "pluviometric_watch"
 
     # Non-pluvial hazards (Maceió subsidence & Brumadinho dam breach ZAS) MUST remain baseline_structural
-    st_sub, _ = classify_polygon_activation("erosion_subsidence", rain_heavy, [], simulated_rain_24h_mm=150.0)
+    st_sub, _ = classify_polygon_activation(
+        "erosion_subsidence", rain_heavy, [], simulated_rain_24h_mm=150.0
+    )
     assert st_sub == "baseline_structural"
 
-    st_dam, _ = classify_polygon_activation("dam_breach_zas", rain_heavy, [], simulated_rain_24h_mm=150.0)
+    st_dam, _ = classify_polygon_activation(
+        "dam_breach_zas", rain_heavy, [], simulated_rain_24h_mm=150.0
+    )
     assert st_dam == "baseline_structural"
 
     # Active CEMADEN alert promotes matching pluvial hazard to official_alert_active
@@ -252,4 +254,3 @@ def test_inmet_heatwave_does_not_activate_pluvial_polygons(monkeypatch) -> None:
     assert snap["summary"]["active_inmet_alerts_count"] == 2
     assert snap["summary"]["active_inmet_pluvial_alerts_count"] == 1
     assert snap["summary"]["active_inmet_heatwave_alerts_count"] == 1
-
