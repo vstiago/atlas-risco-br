@@ -237,7 +237,10 @@ def test_dou_multiparagraph_single_state_bulletin_and_dateline_strip() -> None:
     parsed = parse_midr_bulletin_html(html, "https://www.gov.br/mdr/pt-br/noticias/pb-estiagem", lookup)
     codes = sorted(r["code_muni"] for r in parsed["records"])
     assert codes == [2505402, 2508505, 2510808]
-    assert all(r["cobrade_code"] == "14110" and r["portaria_dou"] == "Portaria nº 4212" for r in parsed["records"])
+    assert all(
+        r["cobrade_code"] == "14110" and r["portaria_dou"] == "Portaria nº 4212"
+        for r in parsed["records"]
+    )
 
 
 def _write_synthetic_wbs11_workspace(base_dir: Path) -> Path:
@@ -360,9 +363,7 @@ def test_engine_climate_projections_and_dou_history(tmp_path: Path) -> None:
     assert any(p.source_id == "DOU_PORTARIAS_MIDR" for p in hist.provenance)
 
 
-def test_cli_and_web_api_expose_climate_and_dou(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_cli_and_web_api_expose_climate_and_dou(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from click.testing import CliRunner
     from starlette.testclient import TestClient
 

@@ -84,13 +84,12 @@ def resolve_cep(
     """Resolve 8-digit Brazilian CEP offline via local CNEFE 2022 CEP centroids."""
     clean_cep = normalize_cep(cep)
     candidates = [
-        p for p in (cep_files if cep_files is not None else [data_dir / "cep_centroids_pilot.parquet"])
+        p
+        for p in (cep_files if cep_files is not None else [data_dir / "cep_centroids_pilot.parquet"])
         if p.exists()
     ]
     if not candidates:
-        raise FileNotFoundError(
-            f"Nenhum arquivo de CEPs encontrado (buscado em {data_dir})."
-        )
+        raise FileNotFoundError(f"Nenhum arquivo de CEPs encontrado (buscado em {data_dir}).")
 
     files_sql = ", ".join(f"'{p}'" for p in candidates)
     row = con.execute(
@@ -174,7 +173,10 @@ def resolve_address_local(
     m_num = re.search(r"\b(\d{1,5})\b", parts[1] if len(parts) > 1 else "")
     if m_num:
         numero = m_num.group(1)
-    m_uf = re.search(r"\b(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\b", address.upper())
+    m_uf = re.search(
+        r"\b(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\b",
+        address.upper(),
+    )
     if m_uf:
         uf = m_uf.group(1)
     if len(parts) >= 2 and not uf:

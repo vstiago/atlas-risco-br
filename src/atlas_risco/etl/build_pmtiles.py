@@ -40,8 +40,7 @@ def _sql_uf_list(ufs: set[str]) -> str:
 
 def _table_columns(con: duckdb.DuckDBPyConnection, pq_path: Path) -> set[str]:
     return {
-        str(r[0])
-        for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet('{pq_path}')").fetchall()
+        str(r[0]) for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet('{pq_path}')").fetchall()
     }
 
 
@@ -86,11 +85,7 @@ def build_national_web_pack(
             resolved_tag = None
     resolved_tag = str(resolved_tag or "v0.2.0-national")
 
-    state_roots = (
-        [states_dir]
-        if states_dir is not None
-        else [data_dir / "states", resolve_states_dir()]
-    )
+    state_roots = [states_dir] if states_dir is not None else [data_dir / "states", resolve_states_dir()]
     installed_packs = list_installed_uf_packs(state_roots)
     installed_ufs = {str(p["uf"]).upper() for p in installed_packs}
 
@@ -117,9 +112,7 @@ def build_national_web_pack(
     pilot_fac = data_dir / "critical_facilities_pilot.parquet"
     pilot_dam = data_dir / "dams_pilot.parquet"
     pilot_cep = data_dir / "cep_centroids_pilot.parquet"
-    not_installed_filter = (
-        f"uf NOT IN ({_sql_uf_list(installed_ufs)})" if installed_ufs else "TRUE"
-    )
+    not_installed_filter = f"uf NOT IN ({_sql_uf_list(installed_ufs)})" if installed_ufs else "TRUE"
 
     out_dir.mkdir(parents=True, exist_ok=True)
     work_dir = Path(tempfile.mkdtemp(prefix="atlas_risco_pmtiles_"))
@@ -379,7 +372,11 @@ def build_national_web_pack(
 
         # 5. s2id_history_br.parquet (scalar copy compatible with DuckDB-Wasm)
         s2id_cols = _table_columns(con, s2id_pq)
-        rec_expr = "COALESCE(record_source, 'S2ID_ATLAS_DIGITAL')" if "record_source" in s2id_cols else "'S2ID_ATLAS_DIGITAL'"
+        rec_expr = (
+            "COALESCE(record_source, 'S2ID_ATLAS_DIGITAL')"
+            if "record_source" in s2id_cols
+            else "'S2ID_ATLAS_DIGITAL'"
+        )
         port_expr = "portaria_dou" if "portaria_dou" in s2id_cols else "NULL::VARCHAR"
         url_expr = "dou_url" if "dou_url" in s2id_cols else "NULL::VARCHAR"
         s2id_out = out_dir / "s2id_history_br.parquet"
@@ -462,9 +459,7 @@ def build_national_web_pack(
             if spec.include_class:
                 cc = f"{c}_class"
                 adapta_selects.append(
-                    f"CAST(m.{cc} AS VARCHAR) AS {cc}"
-                    if cc in muni_cols
-                    else f"NULL::VARCHAR AS {cc}"
+                    f"CAST(m.{cc} AS VARCHAR) AS {cc}" if cc in muni_cols else f"NULL::VARCHAR AS {cc}"
                 )
         adapta_sql = ",\n                    ".join(adapta_selects)
 
@@ -766,7 +761,9 @@ def build_national_web_pack(
             pm_parts.append(f_pm)
 
         if not pm_parts:
-            raise RuntimeError("Nenhuma camada vetorial disponível para compilar atlas_risco_br.pmtiles.")
+            raise RuntimeError(
+                "Nenhuma camada vetorial disponível para compilar atlas_risco_br.pmtiles."
+            )
 
         pmtiles_out = out_dir / PMTILES_FILENAME
         _run_tippecanoe(
@@ -808,9 +805,7 @@ def build_national_web_pack(
             "files": files_meta,
         }
         manifest_out = out_dir / "web_manifest.json"
-        manifest_out.write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        manifest_out.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
         if package_zip is not None:
             package_zip.parent.mkdir(parents=True, exist_ok=True)

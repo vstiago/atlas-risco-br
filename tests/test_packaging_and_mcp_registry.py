@@ -17,9 +17,7 @@ from atlas_risco.engine import AtlasEngine
 from atlas_risco.snapshots import install_national_core_zip
 
 
-def test_web_bootstrap_reads_uf_count_from_web_manifest(
-    pilot_data_dir: Path, tmp_path: Path
-) -> None:
+def test_web_bootstrap_reads_uf_count_from_web_manifest(pilot_data_dir: Path, tmp_path: Path) -> None:
     empty_states = tmp_path / "empty_states"
     empty_states.mkdir()
     web_dir = tmp_path / "web_national"

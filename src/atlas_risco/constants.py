@@ -31,12 +31,8 @@ DynamicActivationState = Literal[
     "official_alert_active",
 ]
 
-PLUVIAL_HAZARDS: Final[frozenset[str]] = frozenset(
-    {"flood", "flash_flood", "landslide", "debris_flow"}
-)
-NON_PLUVIAL_HAZARDS: Final[frozenset[str]] = frozenset(
-    {"dam_breach_zas", "erosion_subsidence"}
-)
+PLUVIAL_HAZARDS: Final[frozenset[str]] = frozenset({"flood", "flash_flood", "landslide", "debris_flow"})
+NON_PLUVIAL_HAZARDS: Final[frozenset[str]] = frozenset({"dam_breach_zas", "erosion_subsidence"})
 
 # Rain Watch thresholds (mm) for dynamic pluviometric state classification
 RAIN_WATCH_THRESHOLDS: Final[dict[str, dict[str, float]]] = {
@@ -103,9 +99,33 @@ PILOT_MUNICIPALITIES: Final[dict[int, dict[str, str | float]]] = {
 PILOT_CODES: Final[tuple[int, ...]] = tuple(PILOT_MUNICIPALITIES.keys())
 PILOT_UFS: Final[tuple[str, ...]] = ("RS", "RJ", "SP", "PE", "AL", "MG")
 ALL_UFS: Final[tuple[str, ...]] = (
-    "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO",
-    "MA", "MG", "MS", "MT", "PA", "PB", "PE", "PI", "PR",
-    "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
+    "AC",
+    "AL",
+    "AM",
+    "AP",
+    "BA",
+    "CE",
+    "DF",
+    "ES",
+    "GO",
+    "MA",
+    "MG",
+    "MS",
+    "MT",
+    "PA",
+    "PB",
+    "PE",
+    "PI",
+    "PR",
+    "RJ",
+    "RN",
+    "RO",
+    "RR",
+    "RS",
+    "SC",
+    "SE",
+    "SP",
+    "TO",
 )
 DEFAULT_GITHUB_REPO: Final[str] = "vstiago/atlas-risco-br"
 
@@ -145,8 +165,7 @@ def classify_hazard_category(
     c = (cobrade or "").strip().replace(".", "")
 
     if any(
-        kw in t
-        for kw in ("SUBSID", "AFUND", "COLAPSO", "SOLAP", "EROS", "CARCAVA", "CAVIDAD")
+        kw in t for kw in ("SUBSID", "AFUND", "COLAPSO", "SOLAP", "EROS", "CARCAVA", "CAVIDAD")
     ) or c.startswith(("114", "115")):
         return "erosion_subsidence"
     if "CORRIDA" in t or c.startswith("1133"):
@@ -157,7 +176,9 @@ def classify_hazard_category(
         return "flood"
     if any(kw in t for kw in ("BARRAG", "ROMPIMENTO", "MANCHA")) or c.startswith("241"):
         return "dam_breach_zas"
-    if any(kw in t for kw in ("DESLIZ", "MOVIMENTO", "MASSA", "QUEDA", "ROCHA", "TOMBAM", "ESCORREG")) or c.startswith("113"):
+    if any(
+        kw in t for kw in ("DESLIZ", "MOVIMENTO", "MASSA", "QUEDA", "ROCHA", "TOMBAM", "ESCORREG")
+    ) or c.startswith("113"):
         return "landslide"
     return default
 

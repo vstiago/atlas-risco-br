@@ -210,7 +210,9 @@ def test_eco_wbs_2_5_wave2_regressions() -> None:
     # Unified ecobr:theme without external font CDNs
     assert 'content="light dark"' in index_html
     assert "vendor/ecobr/theme-init.js" in index_html
-    assert "ecobr:theme" in (static_dir / "vendor" / "ecobr" / "theme-init.js").read_text(encoding="utf-8")
+    assert "ecobr:theme" in (static_dir / "vendor" / "ecobr" / "theme-init.js").read_text(
+        encoding="utf-8"
+    )
     assert "ecobr:theme" in app_js
     assert ':root[data-theme="dark"]' in styles_css
     assert "prefers-color-scheme: dark" in styles_css
@@ -264,9 +266,7 @@ def test_eco_wbs_2_5_wave2_regressions() -> None:
         "https://vstiago.github.io/saude-br/unidades-sus/",
     ):
         assert companion_url in app_js
-    assert not re.search(
-        r'href="https://vstiago\.github\.io/[^"]*"[^>]*target="_blank"', app_js
-    )
+    assert not re.search(r'href="https://vstiago\.github\.io/[^"]*"[^>]*target="_blank"', app_js)
 
     # Inspector risk semaphore, keyboard fly-to, non-mutating city list, dark map controls, and print reset
     assert "risk-semaphore" in app_js
@@ -974,5 +974,3 @@ def test_eco_wbs_4_3_gis_self_host_export_and_sha256_gate(
     cli_payload = json.loads(cli_ok.output)
     assert cli_payload["vendored_gis_files"] == ["maplibre-gl.css", "maplibre-gl.js", "pmtiles.js"]
     assert "unpkg.com" not in (out_cli_ok / "index.html").read_text(encoding="utf-8")
-
-

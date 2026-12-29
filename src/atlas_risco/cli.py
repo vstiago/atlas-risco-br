@@ -17,8 +17,15 @@ def _echo_json(model: Any) -> None:
 
 
 @click.group(help="atlas-risco-br: Motor local-first de risco climático e desastres no Brasil.")
-@click.option("--data-dir", type=click.Path(path_type=Path), default=None, help="Diretório do pacote GeoParquet.")
-@click.option("--states-dir", type=click.Path(path_type=Path), default=None, help="Diretório dos pacotes estaduais (states/<UF>).")
+@click.option(
+    "--data-dir", type=click.Path(path_type=Path), default=None, help="Diretório do pacote GeoParquet."
+)
+@click.option(
+    "--states-dir",
+    type=click.Path(path_type=Path),
+    default=None,
+    help="Diretório dos pacotes estaduais (states/<UF>).",
+)
 @click.pass_context
 def main(ctx: click.Context, data_dir: Path | None, states_dir: Path | None) -> None:
     ctx.ensure_object(dict)
@@ -28,10 +35,16 @@ def main(ctx: click.Context, data_dir: Path | None, states_dir: Path | None) -> 
 @main.command("check")
 @click.option("--lat", type=float, default=None, help="Latitude (WGS84 / SIRGAS 2000).")
 @click.option("--lon", type=float, default=None, help="Longitude (WGS84 / SIRGAS 2000).")
-@click.option("--cep", type=str, default=None, help="CEP brasileiro de 8 dígitos (resolvido 100% offline).")
+@click.option(
+    "--cep", type=str, default=None, help="CEP brasileiro de 8 dígitos (resolvido 100% offline)."
+)
 @click.option("--address", type=str, default=None, help="Endereço completo (requer extra [geocode]).")
-@click.option("--radius", type=int, default=500, show_default=True, help="Raio de proximidade em metros.")
-@click.option("--live-alerts", is_flag=True, help="Consultar alertas vivos INMET/CEMADEN/INPE/chuva do município.")
+@click.option(
+    "--radius", type=int, default=500, show_default=True, help="Raio de proximidade em metros."
+)
+@click.option(
+    "--live-alerts", is_flag=True, help="Consultar alertas vivos INMET/CEMADEN/INPE/chuva do município."
+)
 @click.option("--offline", is_flag=True, help="Forçar modo offline (usar apenas cache local).")
 @click.option("--json", "as_json", is_flag=True, help="Saída em JSON estruturado.")
 @click.pass_context
@@ -120,7 +133,9 @@ def municipio_cmd(ctx: click.Context, muni_query: str, uf: str | None, as_json: 
     click.echo(format_cli_safety_banner())
     click.echo("-" * 72)
     click.echo(f"{res.name_muni}/{res.uf} (IBGE {res.code_muni}) | Piloto v0.1={res.is_pilot}")
-    click.echo(f"População Censo 2022: {res.censo_2022_population:,} | Domicílios: {res.censo_2022_households:,}")
+    click.echo(
+        f"População Censo 2022: {res.censo_2022_population:,} | Domicílios: {res.censo_2022_households:,}"
+    )
     click.echo(
         f"Pop. est. em alto risco (R3/R4/ZAS): {res.estimated_population_in_high_risk:,} "
         f"({res.estimated_households_in_high_risk:,} domicílios)"
@@ -204,7 +219,9 @@ def historico_cmd(
 @main.command("exposicao")
 @click.argument("muni_query")
 @click.option("--uf", type=str, default=None)
-@click.option("--facility-type", type=click.Choice(["hospital_upa", "ubs_health_clinic", "school"]), default=None)
+@click.option(
+    "--facility-type", type=click.Choice(["hospital_upa", "ubs_health_clinic", "school"]), default=None
+)
 @click.option("--json", "as_json", is_flag=True)
 @click.pass_context
 def exposicao_cmd(
@@ -232,7 +249,9 @@ def exposicao_cmd(
     )
     click.echo(f"Equipamentos DENTRO de área de risco ({len(res.facilities_inside_risk_areas)}):")
     for f in res.facilities_inside_risk_areas[:15]:
-        click.echo(f"  - [{f.facility_type}/{f.highest_risk_tier}] {f.name} ({f.intersecting_hazard_categories})")
+        click.echo(
+            f"  - [{f.facility_type}/{f.highest_risk_tier}] {f.name} ({f.intersecting_hazard_categories})"
+        )
     click.echo(f"Equipamentos em buffer 250 m ({len(res.facilities_within_250m_buffer)}):")
     for f in res.facilities_within_250m_buffer[:10]:
         click.echo(f"  - [{f.facility_type}] {f.name} (dist={f.distance_to_nearest_r3_r4_m} m)")
@@ -321,7 +340,9 @@ def mapa_cmd(ctx: click.Context, host: str, port: int) -> None:
 
 
 @main.command("export-web")
-@click.option("--out-dir", type=click.Path(path_type=Path), required=True, help="Diretório de saída estático.")
+@click.option(
+    "--out-dir", type=click.Path(path_type=Path), required=True, help="Diretório de saída estático."
+)
 @click.option("--refresh-live", is_flag=True, help="Embutir snapshot ao vivo de chuva e alertas.")
 @click.option(
     "--web-pack-dir",
@@ -376,11 +397,17 @@ def dados_listar_cmd(ctx: click.Context, as_json: bool) -> None:
     roots = engine._state_roots()
     packs = list_installed_uf_packs(roots)
     if as_json:
-        click.echo(json.dumps({"state_roots": [str(r) for r in roots], "packs": packs}, ensure_ascii=False, indent=2))
+        click.echo(
+            json.dumps(
+                {"state_roots": [str(r) for r in roots], "packs": packs}, ensure_ascii=False, indent=2
+            )
+        )
         return
     click.echo(f"Diretórios pesquisados: {', '.join(str(r) for r in roots)}")
     if not packs:
-        click.echo("Nenhum pacote estadual UF instalado. Use `risco dados baixar --uf <UF>` ou `risco dados compilar-uf --uf <UF>`.")
+        click.echo(
+            "Nenhum pacote estadual UF instalado. Use `risco dados baixar --uf <UF>` ou `risco dados compilar-uf --uf <UF>`."
+        )
         return
     for p in packs:
         click.echo(
@@ -391,10 +418,18 @@ def dados_listar_cmd(ctx: click.Context, as_json: bool) -> None:
 
 @dados_group.command("compilar-uf")
 @click.option("--uf", required=True, help="Sigla da UF (ex.: SE, ES, RS, SP).")
-@click.option("--out-dir", type=click.Path(path_type=Path), default=None, help="Diretório raiz de estados.")
+@click.option(
+    "--out-dir", type=click.Path(path_type=Path), default=None, help="Diretório raiz de estados."
+)
 @click.option("--cache-dir", type=click.Path(path_type=Path), default=Path("/tmp/atlas_risco_etl_cache"))
-@click.option("--package-zip", type=click.Path(path_type=Path), default=None, help="Empacotar zip uf-<UF>.zip.")
-@click.option("--no-susceptibility", is_flag=True, help="Omitir cartas de suscetibilidade SGB (pacote mais compacto).")
+@click.option(
+    "--package-zip", type=click.Path(path_type=Path), default=None, help="Empacotar zip uf-<UF>.zip."
+)
+@click.option(
+    "--no-susceptibility",
+    is_flag=True,
+    help="Omitir cartas de suscetibilidade SGB (pacote mais compacto).",
+)
 @click.pass_context
 def dados_compilar_uf_cmd(
     ctx: click.Context,
@@ -429,9 +464,7 @@ def dados_compilar_uf_cmd(
 @click.argument("zip_path", type=click.Path(path_type=Path, exists=True))
 @click.option("--states-dir", type=click.Path(path_type=Path), default=None)
 @click.pass_context
-def dados_instalar_zip_cmd(
-    ctx: click.Context, zip_path: Path, states_dir: Path | None
-) -> None:
+def dados_instalar_zip_cmd(ctx: click.Context, zip_path: Path, states_dir: Path | None) -> None:
     """Extrai e valida SHA-256 de um arquivo uf-<UF>.zip localmente."""
     from atlas_risco.constants import resolve_states_dir
     from atlas_risco.snapshots import install_uf_zip
@@ -446,8 +479,14 @@ def dados_instalar_zip_cmd(
 
 
 @dados_group.command("baixar")
-@click.option("--uf", type=str, default=None, help="Sigla da UF a baixar do GitHub Releases (ou ALL para todas).")
-@click.option("--nacional", is_flag=True, help="Baixar/atualizar núcleo nacional (5.573 municípios + S2iD/DOU + AdaptaBrasil).")
+@click.option(
+    "--uf", type=str, default=None, help="Sigla da UF a baixar do GitHub Releases (ou ALL para todas)."
+)
+@click.option(
+    "--nacional",
+    is_flag=True,
+    help="Baixar/atualizar núcleo nacional (5.573 municípios + S2iD/DOU + AdaptaBrasil).",
+)
 @click.option("--todas-ufs", is_flag=True, help="Baixar pacotes vetoriais de todas as 27 UFs.")
 @click.option("--tag", type=str, default="latest", show_default=True)
 @click.option("--repo", type=str, default="vstiago/atlas-risco-br", show_default=True)
@@ -484,9 +523,7 @@ def dados_baixar_cmd(
 
     for target_uf in ufs_to_pull:
         try:
-            payload["downloaded"].append(
-                download_uf_pack(target_uf, target_states, repo=repo, tag=tag)
-            )
+            payload["downloaded"].append(download_uf_pack(target_uf, target_states, repo=repo, tag=tag))
         except Exception as exc:
             raise click.ClickException(str(exc)) from exc
     click.echo(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -532,17 +569,13 @@ def dados_verificar_cmd(ctx: click.Context, uf: str | None, as_json: bool) -> No
 )
 @click.option("--overwrite", is_flag=True, help="Ignorar cache JSON e baixar novamente da API MCTI.")
 @click.pass_context
-def dados_atualizar_adaptabrasil_cmd(
-    ctx: click.Context, cache_dir: Path, overwrite: bool
-) -> None:
+def dados_atualizar_adaptabrasil_cmd(ctx: click.Context, cache_dir: Path, overwrite: bool) -> None:
     """Enriquece municipalities_br.parquet com projeções 2030/2050 do AdaptaBrasil MCTI."""
     from atlas_risco.etl.adaptabrasil import enrich_municipalities_with_adaptabrasil
 
     engine: AtlasEngine = ctx.obj["engine"]
     try:
-        res = enrich_municipalities_with_adaptabrasil(
-            engine._muni_pq(), cache_dir, overwrite=overwrite
-        )
+        res = enrich_municipalities_with_adaptabrasil(engine._muni_pq(), cache_dir, overwrite=overwrite)
     except Exception as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(json.dumps(res, ensure_ascii=False, indent=2))
@@ -600,7 +633,9 @@ def dados_atualizar_dou_cmd(
 )
 @click.option("--max-zoom", type=int, default=12, show_default=True)
 @click.option("--simplify-tol", type=float, default=0.0001, show_default=True)
-@click.option("--snapshot-tag", type=str, default=None, help="Tag opcional do snapshot (padrão: manifest local).")
+@click.option(
+    "--snapshot-tag", type=str, default=None, help="Tag opcional do snapshot (padrão: manifest local)."
+)
 @click.pass_context
 def dados_compilar_web_nacional_cmd(
     ctx: click.Context,
@@ -627,5 +662,3 @@ def dados_compilar_web_nacional_cmd(
     except Exception as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(json.dumps(manifest, ensure_ascii=False, indent=2))
-
-

@@ -27,7 +27,9 @@ def _static_dir() -> Path:
     return Path(str(resources.files("atlas_risco").joinpath("web").joinpath("static")))
 
 
-def _iter_file_range(file_path: Path, start: int, length: int, chunk_size: int = 65536) -> Iterator[bytes]:
+def _iter_file_range(
+    file_path: Path, start: int, length: int, chunk_size: int = 65536
+) -> Iterator[bytes]:
     with file_path.open("rb") as fh:
         fh.seek(start)
         remaining = length
@@ -234,6 +236,7 @@ def create_app(engine: AtlasEngine) -> Starlette:
             expose_headers=["Accept-Ranges", "Content-Range", "Content-Length", "ETag"],
         )
     ]
+
     async def not_found_handler(request: Request, exc: Exception) -> Response:
         if request.url.path.startswith(("/api/", "/data/")):
             return JSONResponse({"error": "Not found"}, status_code=404)

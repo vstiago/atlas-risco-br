@@ -60,7 +60,9 @@ def test_epsg_5880_metric_distance_accuracy(engine: AtlasEngine, pilot_data_dir:
     assert row is not None
     lon, lat = float(row[0]), float(row[1])
     inside = engine.check_location_risk(lat=lat, lon=lon, proximity_radius_m=500, offline=True)
-    assert any(h.match_relation == "inside_polygon" and h.distance_m == 0.0 for h in inside.structural_hazards)
+    assert any(
+        h.match_relation == "inside_polygon" and h.distance_m == 0.0 for h in inside.structural_hazards
+    )
 
     # Offset ~0.009 degrees (~920-1000 m at 22.5S) in EPSG:5880 measurement
     dist_row = con.execute(

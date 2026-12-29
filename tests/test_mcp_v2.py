@@ -56,24 +56,18 @@ async def test_mcp_v2_server_lists_and_runs_all_six_tools() -> None:
     assert r_hist["total_matching_records"] > 0
 
     r_exp = _extract_payload(
-        await mcp_server.mcp.call_tool(
-            "get_critical_exposure", {"muni_query": "Recife", "uf": "PE"}
-        )
+        await mcp_server.mcp.call_tool("get_critical_exposure", {"muni_query": "Recife", "uf": "PE"})
     )
     assert r_exp["censo_2022_total_population"] > 0
 
     r_alerts = _extract_payload(
-        await mcp_server.mcp.call_tool(
-            "get_active_alerts", {"muni_query": "3303906", "offline": True}
-        )
+        await mcp_server.mcp.call_tool("get_active_alerts", {"muni_query": "3303906", "offline": True})
     )
     assert r_alerts["offline_mode"] is True
     assert len(r_alerts["provenance"]) >= 4
 
     r_check = _extract_payload(
-        await mcp_server.mcp.call_tool(
-            "check_location_risk", {"lat": -20.1422, "lon": -44.2008}
-        )
+        await mcp_server.mcp.call_tool("check_location_risk", {"lat": -20.1422, "lon": -44.2008})
     )
     assert r_check["resolved_location"]["code_muni"] == 3109006
     assert r_check["safety_notice"]["emergency_contacts"]["bombeiros"] == "193"

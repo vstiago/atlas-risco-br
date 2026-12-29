@@ -54,9 +54,7 @@ ANA_FLOOD_REACHES_LAYER = (
     "https://portal1.snirh.gov.br/server/rest/services/"
     "dados_abertos/Trechos_de_Curso_de_Agua_Inundaveis/MapServer/0"
 )
-ANA_SNISB_LAYER = (
-    "https://portal1.snirh.gov.br/server/rest/services/SNISB/Barragens_SNISB/MapServer/0"
-)
+ANA_SNISB_LAYER = "https://portal1.snirh.gov.br/server/rest/services/SNISB/Barragens_SNISB/MapServer/0"
 ANA_RS_FLOOD_LAYER = (
     "https://portal1.snirh.gov.br/server/rest/services/SOE/risco_inundacao_rs/MapServer/0"
 )
@@ -65,12 +63,10 @@ ANM_BREACH_LAYER = (
     "Manchas_Inunda%C3%A7%C3%A3o_das_Barragens/MapServer/1"
 )
 ANM_DAMS_LAYER = (
-    "https://geo.anm.gov.br/arcgis/rest/services/Producao/"
-    "Barragens_Dashboard_Publico/FeatureServer/0"
+    "https://geo.anm.gov.br/arcgis/rest/services/Producao/Barragens_Dashboard_Publico/FeatureServer/0"
 )
 MIDR_ATLAS_CSV = (
-    "https://atlasdigital.mdr.gov.br/arquivos/2026/"
-    "BD_Atlas_1991_2025_v1.1_2026.08.06_Consolidado.csv"
+    "https://atlasdigital.mdr.gov.br/arquivos/2026/BD_Atlas_1991_2025_v1.1_2026.08.06_Consolidado.csv"
 )
 
 
@@ -182,9 +178,7 @@ def _fetch_arcgis_geojson(
                     }
                 )
             url = f"{layer_url}/query?{urllib.parse.urlencode(params)}"
-            payload = fetch_json(
-                url, timeout=60.0, retries=5, include_anm_sectigo=include_anm_sectigo
-            )
+            payload = fetch_json(url, timeout=60.0, retries=5, include_anm_sectigo=include_anm_sectigo)
             if "error" in payload:
                 raise RuntimeError(f"ArcGIS error at {layer_url}: {payload['error']}")
             batch = payload.get("features") or []
@@ -221,9 +215,7 @@ def _fetch_arcgis_geojson(
                     props = feat.get("properties") or {}
                     oid = props.get("OBJECTID")
                     key = (
-                        str(oid)
-                        if oid is not None
-                        else json.dumps(feat.get("geometry"), sort_keys=True)
+                        str(oid) if oid is not None else json.dumps(feat.get("geometry"), sort_keys=True)
                     )
                     if key not in seen_keys:
                         seen_keys.add(key)
@@ -268,7 +260,9 @@ def _parse_anm_kmz_placemarks(kmz_bytes: bytes) -> list[dict[str, Any]]:
         }
         polys: list[list[list[list[float]]]] = []
         for poly_el in pm.findall(".//k:Polygon", ns):
-            outer_txt = poly_el.findtext(".//k:outerBoundaryIs//k:coordinates", default="", namespaces=ns)
+            outer_txt = poly_el.findtext(
+                ".//k:outerBoundaryIs//k:coordinates", default="", namespaces=ns
+            )
             outer_ring = _parse_kml_ring(outer_txt)
             if not outer_ring:
                 continue
@@ -320,9 +314,7 @@ def _fetch_anm_breach_kmz_features(
 
     oids: set[int] = set()
     for bbox in tight_bboxes.values():
-        meta_feats = _fetch_arcgis_geojson(
-            ANM_BREACH_LAYER, bbox=bbox, include_anm_sectigo=True
-        )
+        meta_feats = _fetch_arcgis_geojson(ANM_BREACH_LAYER, bbox=bbox, include_anm_sectigo=True)
         for feat in meta_feats:
             oid = (feat.get("properties") or {}).get("OBJECTID")
             if oid is not None:
@@ -333,16 +325,13 @@ def _fetch_anm_breach_kmz_features(
 
     def _fetch_batch(batch: list[int]) -> list[dict[str, Any]]:
         try:
-            url = (
-                f"{ANM_BREACH_LAYER}/query?"
-                + urllib.parse.urlencode(
-                    {
-                        "objectIds": ",".join(str(x) for x in batch),
-                        "outFields": "OBJECTID,IDBarragem,Barragem,Zona,Empreend,ModFalha,Data",
-                        "maxAllowableOffset": "0.00008",
-                        "f": "kmz",
-                    }
-                )
+            url = f"{ANM_BREACH_LAYER}/query?" + urllib.parse.urlencode(
+                {
+                    "objectIds": ",".join(str(x) for x in batch),
+                    "outFields": "OBJECTID,IDBarragem,Barragem,Zona,Empreend,ModFalha,Data",
+                    "maxAllowableOffset": "0.00008",
+                    "f": "kmz",
+                }
             )
             kmz_bytes = fetch_bytes(url, timeout=60.0, retries=2, include_anm_sectigo=True)
             return _parse_anm_kmz_placemarks(kmz_bytes)
@@ -350,16 +339,13 @@ def _fetch_anm_breach_kmz_features(
             out_batch: list[dict[str, Any]] = []
             for single_oid in batch:
                 try:
-                    url = (
-                        f"{ANM_BREACH_LAYER}/query?"
-                        + urllib.parse.urlencode(
-                            {
-                                "objectIds": str(single_oid),
-                                "outFields": "OBJECTID,IDBarragem,Barragem,Zona,Empreend,ModFalha,Data",
-                                "maxAllowableOffset": "0.0001",
-                                "f": "kmz",
-                            }
-                        )
+                    url = f"{ANM_BREACH_LAYER}/query?" + urllib.parse.urlencode(
+                        {
+                            "objectIds": str(single_oid),
+                            "outFields": "OBJECTID,IDBarragem,Barragem,Zona,Empreend,ModFalha,Data",
+                            "maxAllowableOffset": "0.0001",
+                            "f": "kmz",
+                        }
                     )
                     kmz_bytes = fetch_bytes(url, timeout=60.0, retries=2, include_anm_sectigo=True)
                     out_batch.extend(_parse_anm_kmz_placemarks(kmz_bytes))
@@ -388,9 +374,7 @@ def _parse_int(val: Any) -> int | None:
 
 def _load_bater_morador(cache_dir: Path) -> dict[str, tuple[int, int]]:
     """Return {geo_bater: (households_m001, people_m004)} from IBGE PARBR2018 XLSX."""
-    xlsx_path = download_file(
-        IBGE_BATER_MORADOR_XLSX, cache_dir / "PARBR2018_VariaveisMorador.xlsx"
-    )
+    xlsx_path = download_file(IBGE_BATER_MORADOR_XLSX, cache_dir / "PARBR2018_VariaveisMorador.xlsx")
     wb = openpyxl.load_workbook(xlsx_path, read_only=True)
     ws = wb["SQL Results"]
     out: dict[str, tuple[int, int]] = {}
@@ -582,17 +566,16 @@ def build_pilot(
         for feat in _fetch_arcgis_geojson(ANA_FLOOD_REACHES_LAYER, bbox=bbox):
             oid = feat.get("properties", {}).get("OBJECTID") or hash(json.dumps(feat["geometry"]))
             ana_reaches[int(oid)] = feat
-        for feat in _fetch_arcgis_geojson(
-            ANM_BREACH_LAYER, bbox=bbox, include_anm_sectigo=True
-        ):
+        for feat in _fetch_arcgis_geojson(ANM_BREACH_LAYER, bbox=bbox, include_anm_sectigo=True):
             oid = feat.get("properties", {}).get("OBJECTID") or hash(json.dumps(feat["geometry"]))
             anm_breaches[int(oid)] = feat
         for feat in _fetch_arcgis_geojson(ANA_SNISB_LAYER, bbox=bbox):
-            cd = str(feat.get("properties", {}).get("BAR_CD_SNISB") or feat.get("properties", {}).get("BAR_CD"))
+            cd = str(
+                feat.get("properties", {}).get("BAR_CD_SNISB")
+                or feat.get("properties", {}).get("BAR_CD")
+            )
             snisb_dams[cd] = feat
-        for feat in _fetch_arcgis_geojson(
-            ANM_DAMS_LAYER, bbox=bbox, include_anm_sectigo=True
-        ):
+        for feat in _fetch_arcgis_geojson(ANM_DAMS_LAYER, bbox=bbox, include_anm_sectigo=True):
             oid = feat.get("properties", {}).get("OBJECTID")
             if oid is not None:
                 anm_dams[int(oid)] = feat
@@ -1092,7 +1075,9 @@ def build_pilot(
     )
     _upgrade_to_geoparquet_1_1(hazard_out)
 
-    print("[6/7] Compiling critical_facilities_pilot, dams_pilot, cep_centroids_pilot & municipalities_br...")
+    print(
+        "[6/7] Compiling critical_facilities_pilot, dams_pilot, cep_centroids_pilot & municipalities_br..."
+    )
     # Critical Facilities (CNES Hospitals/UPAs/UBS + INEP Schools)
     con.execute(
         f"""
@@ -1340,7 +1325,9 @@ def build_pilot(
           AND lon IS NOT NULL AND lat IS NOT NULL
         """
     )
-    cep_rows = con.execute("SELECT cep, code_muni, name_muni, uf, lon, lat, spread_radius_m, address_count, is_general_cep FROM cep_stage").fetchall()
+    cep_rows = con.execute(
+        "SELECT cep, code_muni, name_muni, uf, lon, lat, spread_radius_m, address_count, is_general_cep FROM cep_stage"
+    ).fetchall()
     con.execute(
         """
         CREATE TABLE cep_enriched (
@@ -1364,12 +1351,16 @@ def build_pilot(
             for c, cm, nm, uf, lon, lat, rad, cnt, gen in cep_rows
         ],
     )
-    con.execute(f"COPY (SELECT * FROM cep_enriched ORDER BY code_muni, cep) TO '{cep_out}' (FORMAT PARQUET, COMPRESSION ZSTD)")
+    con.execute(
+        f"COPY (SELECT * FROM cep_enriched ORDER BY code_muni, cep) TO '{cep_out}' (FORMAT PARQUET, COMPRESSION ZSTD)"
+    )
 
     # Build nationwide municipalities_br.parquet (compact simplified polygons + coverage flags + Censo 2022 pilot totals)
     bater_munis = {
         int(r[0])
-        for r in con.execute(f"SELECT DISTINCT CAST(code_muni AS INTEGER) FROM read_parquet('{bater_raw}')").fetchall()
+        for r in con.execute(
+            f"SELECT DISTINCT CAST(code_muni AS INTEGER) FROM read_parquet('{bater_raw}')"
+        ).fetchall()
     }
     all_munis = con.execute(
         f"""
@@ -1450,9 +1441,10 @@ def build_pilot(
         MIDR_ATLAS_CSV, cache_dir / "BD_Atlas_1991_2025_v1.1_2026.08.06_Consolidado.csv"
     )
     s2id_ndjson = work_dir / "s2id_clean.jsonl"
-    with atlas_csv.open("r", encoding="latin1", errors="replace") as f_in, s2id_ndjson.open(
-        "w", encoding="utf-8"
-    ) as f_out:
+    with (
+        atlas_csv.open("r", encoding="latin1", errors="replace") as f_in,
+        s2id_ndjson.open("w", encoding="utf-8") as f_out,
+    ):
         reader = csv.DictReader(f_in, delimiter=";")
         for row in reader:
             cm = _parse_int(row.get("Cod_IBGE_Mun"))
@@ -1486,7 +1478,9 @@ def build_pilot(
                         "register_date": rg_iso,
                         "year": yr,
                         "cobrade_code": (row.get("Cod_Cobrade") or "").strip(),
-                        "tipologia": (row.get("descricao_tipologia") or row.get("tipologia") or "").strip(),
+                        "tipologia": (
+                            row.get("descricao_tipologia") or row.get("tipologia") or ""
+                        ).strip(),
                         "disaster_group": (row.get("grupo_de_desastre") or "").strip(),
                         "status": (row.get("Status") or "").strip(),
                         "deaths": _parse_int(row.get("DH_MORTOS")) or 0,
