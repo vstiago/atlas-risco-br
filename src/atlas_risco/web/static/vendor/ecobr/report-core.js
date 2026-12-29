@@ -37,20 +37,61 @@ import { createQrSvgElement } from "./qrcode.js";
  * @property {string} [description]
  * @property {string} [dtStamp]
  * @property {string} [rrule]
- * @property {string | string[]} [categories]
+ * @property {string | string[]} [categories] Categorias (string separada por vírgula ou array `string[]`).
  * @property {string} [status]
  * @property {IcsAlarmInput[]} [alarms]
- * @property {string[]} [extraLines]
+ * @property {string[]} [extraLines] Linhas RFC 5545 confiáveis já formatadas (ex.: `URL:...`).
  */
 
 /**
+ * Normaliza espaços em branco e remove bordas.
  * @param {unknown} text
  * @returns {string}
  */
-function cleanText(text) {
+export function cleanText(text) {
   return String(text ?? "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * Quebra texto em até `maxLines` linhas respeitando `maxWidth` em contexto Canvas 2D.
+ * @param {{ measureText: (text: string) => { width: number } }} ctx
+ * @param {unknown} text
+ * @param {number} maxWidth
+ * @param {number} maxLines
+ * @returns {string[]}
+ */
+export function wrapCanvasText(ctx, text, maxWidth, maxLines) {
+  const limitLines = Math.floor(Number(maxLines));
+  if (!ctx || !Number.isFinite(limitLines) || limitLines <= 0) return [];
+  const words = cleanText(text).split(" ").filter(Boolean);
+  if (words.length === 0) return [];
+  /** @type {string[]} */
+  const lines = [];
+  let idx = 0;
+  while (idx < words.length && lines.length < limitLines) {
+    let cur = words[idx];
+    idx += 1;
+    while (idx < words.length) {
+      const cand = `${cur} ${words[idx]}`;
+      if (ctx.measureText(cand).width <= maxWidth) {
+        cur = cand;
+        idx += 1;
+      } else {
+        break;
+      }
+    }
+    lines.push(cur);
+  }
+  if (idx < words.length && lines.length > 0) {
+    let last = `${lines[lines.length - 1]}...`;
+    while (ctx.measureText(last).width > maxWidth && last.includes(" ")) {
+      last = `${last.slice(0, last.lastIndexOf(" ")).replace(/[.,;:]+$/, "")}...`;
+    }
+    lines[lines.length - 1] = last;
+  }
+  return lines;
 }
 
 /**
@@ -112,7 +153,7 @@ function readControlDisplay(control) {
 
 /**
  * @param {HTMLElement | null | undefined} panelEl
- * @param {{ ignoreSelector?: string, ignoreContainerSelector?: string }} [options]
+ * @param {{ ignoreSelector?: string, ignoreContainerSelector?: string, maxParams?: number }} [options]
  * @returns {ReportParamItem[]}
  */
 export function collectPanelParameters(
@@ -120,6 +161,7 @@ export function collectPanelParameters(
   {
     ignoreSelector = '[data-no-persist="true"], [data-report-ignore="true"]',
     ignoreContainerSelector = "[data-report-toolbar]",
+    maxParams = Infinity,
   } = {},
 ) {
   if (!panelEl || typeof panelEl.querySelectorAll !== "function") return [];
@@ -128,6 +170,7 @@ export function collectPanelParameters(
   /** @type {Set<string>} */
   const seenLabels = new Set();
   for (const node of panelEl.querySelectorAll("input, select, textarea")) {
+    if (items.length >= maxParams) break;
     const ctrl = /** @type {HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement} */ (node);
     if (ctrl.disabled || ctrl.type === "button" || ctrl.type === "submit") continue;
     if (typeof ctrl.matches === "function" && ignoreSelector && ctrl.matches(ignoreSelector)) {
@@ -205,7 +248,7 @@ function extractOfferLine(node) {
 
 /**
  * @param {Element | null | undefined} resultEl
- * @param {{ ignoreContainerSelector?: string, maxLines?: number, skipBoilerplate?: boolean, includeHeader?: boolean }} [options]
+ * @param {{ ignoreContainerSelector?: string, maxLines?: number, skipBoilerplate?: boolean, includeHeader?: boolean, titleSelector?: string, legalSelector?: string }} [options]
  * @returns {string[]}
  */
 export function extractResultLines(
@@ -215,6 +258,8 @@ export function extractResultLines(
     maxLines = 28,
     skipBoilerplate = false,
     includeHeader = true,
+    titleSelector = "",
+    legalSelector = "",
   } = {},
 ) {
   if (!resultEl) return [];
@@ -230,6 +275,13 @@ export function extractResultLines(
     seen.add(txt);
     lines.push(txt);
   };
+
+  if (titleSelector && typeof resultEl.querySelector === "function") {
+    const titleNode = resultEl.querySelector(titleSelector);
+    if (titleNode && !(ignoreContainerSelector && titleNode.closest?.(ignoreContainerSelector))) {
+      push(titleNode.textContent);
+    }
+  }
 
   const blocks = resultEl.querySelectorAll
     ? resultEl.querySelectorAll(
@@ -261,6 +313,12 @@ export function extractResultLines(
     }
     if (lines.length >= maxLines) break;
   }
+  if (legalSelector && lines.length < maxLines && typeof resultEl.querySelector === "function") {
+    const legalNode = resultEl.querySelector(legalSelector);
+    if (legalNode && !(ignoreContainerSelector && legalNode.closest?.(ignoreContainerSelector))) {
+      push(legalNode.textContent);
+    }
+  }
   if (lines.length === 0) {
     const fallback = cleanText(resultEl.textContent);
     if (fallback) push(fallback);
@@ -269,7 +327,7 @@ export function extractResultLines(
 }
 
 /**
- * @param {{ appName?: string, title?: string, competencia?: string, paramsLines?: Array<{ label?: string, value?: unknown }>, resultLines?: string[], legalNotice?: string }} [options]
+ * @param {{ appName?: string, title?: string, competencia?: string, paramsLines?: Array<{ label?: string, value?: unknown }>, resultLines?: string[], legalNotice?: string, maxParams?: number, maxResults?: number }} [options]
  * @returns {string}
  */
 export function buildPlainTextSummary({
@@ -279,6 +337,8 @@ export function buildPlainTextSummary({
   paramsLines = [],
   resultLines = [],
   legalNotice = "",
+  maxParams = 20,
+  maxResults = 22,
 } = {}) {
   /** @type {string[]} */
   const parts = [];
@@ -289,7 +349,7 @@ export function buildPlainTextSummary({
 
   if (Array.isArray(paramsLines) && paramsLines.length > 0) {
     parts.push("Dados informados:");
-    for (const p of paramsLines.slice(0, 20)) {
+    for (const p of paramsLines.slice(0, maxParams)) {
       if (p?.label && p?.value !== undefined) {
         parts.push(`- ${cleanText(p.label)}: ${cleanText(p.value)}`);
       }
@@ -299,7 +359,7 @@ export function buildPlainTextSummary({
 
   if (Array.isArray(resultLines) && resultLines.length > 0) {
     parts.push("Resultado calculado:");
-    for (const line of resultLines.slice(0, 22)) {
+    for (const line of resultLines.slice(0, maxResults)) {
       parts.push(`• ${cleanText(line)}`);
     }
     parts.push("");
@@ -466,7 +526,10 @@ function sanitizeSingleLine(raw) {
 }
 
 /**
- * Dobra uma linha RFC 5545 pelo limite em octetos UTF-8 sem partir code points.
+ * Dobra uma linha única RFC 5545 pelo limite em octetos UTF-8 sem partir code points.
+ * Pré-condição: `line` não deve conter `\r`/`\n` (use `sanitizeSingleLine` ou `escapeIcsText` antes).
+ * Recomenda-se `maxOctets >= 5` para acomodar code points UTF-8 de 4 bytes + espaço de continuação;
+ * o piso estrito em runtime permanece `>= 2`.
  * @param {unknown} line
  * @param {number} [maxOctets]
  * @returns {string}
@@ -476,7 +539,7 @@ export function foldIcsLine(line, maxOctets = 75) {
   if (!Number.isFinite(limitMax) || limitMax < 2) {
     throw new RangeError("maxOctets deve ser um número >= 2.");
   }
-  const text = String(line ?? "");
+  const text = String(line ?? "").replace(/[\r\n]+/g, "");
   /** @type {string[]} */
   const chunks = [];
   let current = "";
@@ -526,6 +589,8 @@ export function buildIcsCalendar({
 } = {}) {
   /** @param {unknown} raw */
   const esc = (raw) => escapeIcsText(raw, { escapeNewlines });
+  const cleanDefaultDtStamp = sanitizeSingleLine(dtStamp);
+  const cleanCalName = calName !== null && calName !== undefined ? sanitizeSingleLine(calName) : "";
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -535,18 +600,21 @@ export function buildIcsCalendar({
   if (includeMethod) {
     lines.push("METHOD:PUBLISH");
   }
-  if (calName !== null && calName !== "") {
-    lines.push(`X-WR-CALNAME:${esc(calName)}`);
+  if (cleanCalName !== "") {
+    lines.push(`X-WR-CALNAME:${esc(cleanCalName)}`);
   }
 
   for (const ev of events) {
-    if (!ev?.uid || !ev?.dateCompact || !ev?.summary) continue;
+    const cleanDate = sanitizeSingleLine(ev?.dateCompact);
+    if (!ev?.uid || !cleanDate || !ev?.summary) continue;
+    const cleanEvDtStamp = ev.dtStamp ? sanitizeSingleLine(ev.dtStamp) : "";
     lines.push("BEGIN:VEVENT");
     lines.push(`UID:${esc(ev.uid)}`);
-    lines.push(`DTSTAMP:${sanitizeSingleLine(ev.dtStamp || dtStamp)}`);
-    lines.push(`DTSTART;VALUE=DATE:${sanitizeSingleLine(ev.dateCompact)}`);
+    lines.push(`DTSTAMP:${cleanEvDtStamp || cleanDefaultDtStamp}`);
+    lines.push(`DTSTART;VALUE=DATE:${cleanDate}`);
     if (ev.dateEndCompact) {
-      lines.push(`DTEND;VALUE=DATE:${sanitizeSingleLine(ev.dateEndCompact)}`);
+      const cleanDateEnd = sanitizeSingleLine(ev.dateEndCompact);
+      if (cleanDateEnd) lines.push(`DTEND;VALUE=DATE:${cleanDateEnd}`);
     }
     if (ev.rrule) {
       const cleanRrule = sanitizeSingleLine(ev.rrule);
@@ -580,10 +648,9 @@ export function buildIcsCalendar({
     }
     if (Array.isArray(ev.alarms)) {
       for (const alarm of ev.alarms) {
-        if (!alarm?.trigger || !alarm?.description) continue;
-        const cleanTrigger = sanitizeSingleLine(alarm.trigger);
-        if (!cleanTrigger) continue;
-        const cleanAction = sanitizeSingleLine(alarm.action || "DISPLAY") || "DISPLAY";
+        const cleanTrigger = sanitizeSingleLine(alarm?.trigger);
+        if (!cleanTrigger || !sanitizeSingleLine(alarm?.description)) continue;
+        const cleanAction = sanitizeSingleLine(alarm?.action) || "DISPLAY";
         lines.push("BEGIN:VALARM");
         lines.push(`TRIGGER:${cleanTrigger}`);
         lines.push(`ACTION:${cleanAction}`);
