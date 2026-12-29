@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import shutil
@@ -11,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ecobr_core.snapshots import compute_file_sha256 as sha256_file
-from ecobr_core.snapshots import extract_zip_safe
+from ecobr_core.snapshots import extract_zip_safe, safe_child_path
 
 from atlas_risco.constants import ALL_UFS, DEFAULT_GITHUB_REPO
 from atlas_risco.http_client import download_file, fetch_json
@@ -20,6 +21,8 @@ _MAX_PACK_FILES = 256
 _MAX_CORE_FILES = 64
 _MAX_EXTRACT_BYTES = 2 * 1024 * 1024 * 1024
 _MAX_COMPRESSION_RATIO = 100.0
+_ALLOWED_PACK_FILENAMES: frozenset[str] = frozenset({"manifest.json"})
+_ALLOWED_PACK_SUFFIXES: tuple[str, ...] = (".parquet",)
 
 
 def verify_uf_pack(uf_dir: Path) -> dict[str, Any]:
@@ -40,14 +43,19 @@ def verify_uf_pack(uf_dir: Path) -> dict[str, Any]:
     all_ok = True
 
     for fname, meta in files_meta.items():
-        fpath = uf_dir / fname
+        try:
+            fpath = safe_child_path(uf_dir, fname)
+        except ValueError:
+            all_ok = False
+            file_results.append({"filename": fname, "ok": False, "reason": "unsafe_path"})
+            continue
         if not fpath.exists():
             all_ok = False
             file_results.append({"filename": fname, "ok": False, "reason": "missing"})
             continue
-        actual_sha = sha256_file(fpath)
-        expected_sha = str(meta.get("sha256") or "")
-        ok = actual_sha == expected_sha
+        actual_sha = sha256_file(fpath).lower()
+        expected_sha = str(meta.get("sha256") or "").strip().lower()
+        ok = hmac.compare_digest(actual_sha, expected_sha)
         if not ok:
             all_ok = False
         file_results.append(
@@ -145,6 +153,8 @@ def install_uf_zip(zip_path: Path, states_dir: Path) -> dict[str, Any]:
             max_files=_MAX_PACK_FILES,
             max_total_bytes=_MAX_EXTRACT_BYTES,
             max_ratio=_MAX_COMPRESSION_RATIO,
+            allowed_filenames=_ALLOWED_PACK_FILENAMES,
+            allowed_suffixes=_ALLOWED_PACK_SUFFIXES,
             flatten=True,
         )
 
@@ -232,17 +242,11 @@ def install_national_core_zip(zip_path: Path, data_dir: Path) -> dict[str, Any]:
             max_files=_MAX_CORE_FILES,
             max_total_bytes=_MAX_EXTRACT_BYTES,
             max_ratio=_MAX_COMPRESSION_RATIO,
-            allowed_suffixes=(".parquet", ".json"),
+            allowed_filenames=_ALLOWED_PACK_FILENAMES,
+            allowed_suffixes=_ALLOWED_PACK_SUFFIXES,
             flatten=True,
         )
-        # Filter strictly to .parquet + manifest.json (avoids ecobr-core==0.1.0
-        # elif bug when both allowed_filenames and allowed_suffixes are passed).
-        extracted_names: list[str] = []
-        for path in extracted_paths:
-            if path.name.endswith(".parquet") or path.name == "manifest.json":
-                extracted_names.append(path.name)
-            else:
-                path.unlink(missing_ok=True)
+        extracted_names = [path.name for path in extracted_paths]
 
         for req_name in ("municipalities_br.parquet", "s2id_history_br.parquet"):
             if not (stage_dir / req_name).is_file():
