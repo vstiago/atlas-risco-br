@@ -249,6 +249,29 @@ def test_uf_pack_packaging_verification_engine_and_cli(
     with pytest.raises(ValueError, match=r"(?i)path traversal|insegura"):
         install_uf_zip(bad_zip, install_root)
 
+    # Combined allowlist rejects rogue.json in both install_uf_zip and install_national_core_zip
+    from atlas_risco.snapshots import install_national_core_zip
+
+    rogue_zip = tmp_path / "rogue.zip"
+    with zipfile.ZipFile(rogue_zip, "w") as zf:
+        zf.writestr("manifest.json", "{}")
+        zf.writestr("rogue.json", '{"bad": true}')
+    with pytest.raises(ValueError, match="não permitido"):
+        install_uf_zip(rogue_zip, install_root)
+    with pytest.raises(ValueError, match="não permitido"):
+        install_national_core_zip(rogue_zip, tmp_path / "core_rogue_out")
+
+    # verify_uf_pack blocks traversal filenames inside manifest.json
+    unsafe_dir = tmp_path / "unsafe_pack"
+    unsafe_dir.mkdir()
+    (unsafe_dir / "manifest.json").write_text(
+        json.dumps({"uf": "SE", "files": {"../escape.parquet": {"sha256": "0" * 64}}}),
+        encoding="utf-8",
+    )
+    unsafe_ver = verify_uf_pack(unsafe_dir)
+    assert unsafe_ver["valid"] is False
+    assert unsafe_ver["files"] == [{"filename": "../escape.parquet", "ok": False, "reason": "unsafe_path"}]
+
 
 def test_zero_row_geoparquet_1_1_upgrade(tmp_path: Path) -> None:
     from atlas_risco.etl.build_pilot import _upgrade_to_geoparquet_1_1
